@@ -1,0 +1,473 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import pytest
+
+from app.services.watchlist_import_service import (
+    ImportToken,
+    parse_watchlist_import_tokens,
+    split_import_results,
+)
+
+
+def _plain_import_symbols(content, format_hint="auto"):
+    tokens = parse_watchlist_import_tokens(content, format_hint)
+    assert all(token.candidates == (token.text,) for token in tokens)
+    return [token.text for token in tokens]
+
+
+def test_parse_watchlist_import_symbols_handles_text_and_dedupes():
+    content = "NVDA, msft\nAAPL\tNVDA\n\n"
+
+    assert _plain_import_symbols(content, format_hint="text") == [
+        "NVDA",
+        "MSFT",
+        "AAPL",
+    ]
+
+
+def test_parse_watchlist_import_symbols_skips_text_headers():
+    content = "symbol NVDA msft"
+
+    assert _plain_import_symbols(content, format_hint="text") == [
+        "NVDA",
+        "MSFT",
+    ]
+
+
+def test_parse_watchlist_import_symbols_skips_csv_headers():
+    content = "symbol,name\nNVDA,NVIDIA\nMSFT,Microsoft\n"
+
+    assert _plain_import_symbols(content, format_hint="csv") == [
+        "NVDA",
+        "MSFT",
+    ]
+
+
+def test_parse_watchlist_import_symbols_handles_tab_delimited_spreadsheet_paste():
+    content = "symbol\tname\nAAPL\tApple Inc.\nMSFT\tMicrosoft\n"
+
+    assert _plain_import_symbols(content) == [
+        "AAPL",
+        "MSFT",
+    ]
+
+
+def test_parse_watchlist_import_symbols_preserves_headerless_symbol_matrix():
+    content = "AAPL,MSFT\nNVDA"
+
+    assert _plain_import_symbols(content) == [
+        "AAPL",
+        "MSFT",
+        "NVDA",
+    ]
+
+
+def _texts_and_candidates(content):
+    return [(token.text, token.candidates) for token in parse_watchlist_import_tokens(content)]
+
+
+def test_tradingview_section_names_never_become_symbols():
+    content = "###Top AI Picks,NASDAQ:NVDA,###ON Watch,NYSE:ANET"
+
+    assert _texts_and_candidates(content) == [
+        ("NASDAQ:NVDA", ("NVDA",)),
+        ("NYSE:ANET", ("ANET",)),
+    ]
+
+
+def test_tradingview_export_spanning_lines_keeps_every_row():
+    assert _texts_and_candidates("NASDAQ:NVDA,NYSE:ANET\nHKEX:700,TSE:6758") == [
+        ("NASDAQ:NVDA", ("NVDA",)),
+        ("NYSE:ANET", ("ANET",)),
+        ("HKEX:700", ("0700.HK",)),
+        ("TSE:6758", ("6758.T",)),
+    ]
+    assert _texts_and_candidates("###Leaders,NASDAQ:NVDA\r\n###Watch,HKEX:700\n") == [
+        ("NASDAQ:NVDA", ("NVDA",)),
+        ("HKEX:700", ("0700.HK",)),
+    ]
+
+
+def test_prefixed_tokens_pasted_with_spaces_still_map():
+    assert _texts_and_candidates("NASDAQ:NVDA NYSE:BRK.B\tTVC:DXY") == [
+        ("NASDAQ:NVDA", ("NVDA",)),
+        ("NYSE:BRK.B", ("BRK.B", "BRK-B")),
+        ("TVC:DXY", ()),
+    ]
+
+
+def test_tradingview_unmapped_prefixes_have_no_candidate():
+    assert _texts_and_candidates("EURONEXT:AIR,LSE:BP,EURONEXT:MC,TVC:DXY,BINANCE:BTCUSDT") == [
+        ("EURONEXT:AIR", ()),
+        ("LSE:BP", ()),
+        ("EURONEXT:MC", ()),
+        ("TVC:DXY", ()),
+        ("BINANCE:BTCUSDT", ()),
+    ]
+
+
+def test_tradingview_prefixes_map_to_universe_candidates():
+    content = (
+        "NYSE:BRK.B,AMEX:SPY,HKEX:5,HKEX:9988,TSE:6758,TWSE:2330,TPEX:3008,"
+        "KRX:005930,SSE:600519,SZSE:000001,SGX:D05,ASX:BHP,TSX:SHOP,TSXV:ABC,"
+        "XETR:SAP,FWB:SAP,NSE:RELIANCE,BSE:500325,MYX:1155"
+    )
+
+    assert _texts_and_candidates(content) == [
+        ("NYSE:BRK.B", ("BRK.B", "BRK-B")),
+        ("AMEX:SPY", ("SPY",)),
+        ("HKEX:5", ("0005.HK",)),
+        ("HKEX:9988", ("9988.HK",)),
+        ("TSE:6758", ("6758.T",)),
+        ("TWSE:2330", ("2330.TW",)),
+        ("TPEX:3008", ("3008.TWO",)),
+        ("KRX:005930", ("005930.KS", "005930.KQ")),
+        ("SSE:600519", ("600519.SS",)),
+        ("SZSE:000001", ("000001.SZ",)),
+        ("SGX:D05", ("D05.SI",)),
+        ("ASX:BHP", ("BHP.AX",)),
+        ("TSX:SHOP", ("SHOP.TO",)),
+        ("TSXV:ABC", ("ABC.V",)),
+        ("XETR:SAP", ("SAP.DE",)),
+        ("FWB:SAP", ("SAP.F",)),
+        ("NSE:RELIANCE", ("RELIANCE.NS",)),
+        ("BSE:500325", ("500325.BO",)),
+        ("MYX:1155", ("1155.KL",)),
+    ]
+
+
+def test_split_picks_the_candidate_the_universe_holds():
+    tokens = parse_watchlist_import_tokens(
+        "KRX:247540,KRX:005930,NYSE:BRK.B,NYSE:BF.B,EURONEXT:AIR,NASDAQ:NVDA,NVDA"
+    )
+
+    added, existing, invalid = split_import_results(
+        tokens,
+        known_symbols={"247540.KQ", "005930.KS", "BRK-B", "BF.B", "AIR", "NVDA"},
+        existing_symbols=set(),
+    )
+
+    assert added == ["247540.KQ", "005930.KS", "BRK-B", "BF.B", "NVDA"]
+    assert existing == []
+    assert invalid == ["EURONEXT:AIR"]
+
+
+def test_split_import_results_classifies_existing_and_invalid_symbols():
+    added, existing, invalid = split_import_results(
+        [ImportToken(symbol, (symbol,)) for symbol in ["NVDA", "MSFT", "BAD$", "AAPL"]],
+        known_symbols={"NVDA", "MSFT", "AAPL"},
+        existing_symbols={"AAPL"},
+    )
+
+    assert added == ["NVDA", "MSFT"]
+    assert existing == ["AAPL"]
+    assert invalid == ["BAD$"]
+
+
+def _added(content, known_symbols, format_hint="auto"):
+    added, _, _ = split_import_results(
+        parse_watchlist_import_tokens(content, format_hint), known_symbols, set()
+    )
+    return added
+
+
+_TRAP_TICKERS = {"ON", "NOW", "USA", "AI", "TOP", "PICKS", "WATCH", "LINK", "PT"}
+
+
+def test_csv_with_prefix_shaped_notes_reads_only_the_symbol_column():
+    known = {"NVDA", "MSFT", "AAPL", *_TRAP_TICKERS}
+
+    assert _added("symbol,notes\nNVDA,BUY:NOW\nMSFT,ON", known) == ["NVDA", "MSFT"]
+    assert _added("Symbol,Notes\nNVDA,PT:200\nMSFT,NOW\nAAPL,", known) == ["NVDA", "MSFT", "AAPL"]
+    assert _added("symbol,notes\nNVDA,NYSE:ON", known, format_hint="csv") == ["NVDA"]
+
+
+def test_csv_with_a_link_column_reads_only_the_symbol_column():
+    known = {"NVDA", "AAPL", *_TRAP_TICKERS}
+
+    assert _added(
+        "Ticker,Country,Link\nNVDA,USA,https://x\nAAPL,USA,https://y", known
+    ) == ["NVDA", "AAPL"]
+
+
+def test_mixed_plain_and_prefixed_pastes_keep_every_symbol():
+    known = {"NVDA", "AAPL", "MSFT", "TSLA"}
+
+    assert _added("NVDA AAPL MSFT\nNASDAQ:TSLA", known) == ["NVDA", "AAPL", "MSFT", "TSLA"]
+    assert _added("NVDA MSFT,NASDAQ:AAPL", known, format_hint="text") == ["NVDA", "MSFT", "AAPL"]
+
+
+def test_tradingview_cells_holding_several_symbols_are_split():
+    known = {"NVDA", "ANET", "AAPL", "BRK-B", *_TRAP_TICKERS}
+
+    assert _added("NASDAQ:NVDA NYSE:BRK.B\nNASDAQ:AAPL", known) == ["NVDA", "BRK-B", "AAPL"]
+    assert _added("###Top AI Picks\nNASDAQ:NVDA NYSE:ANET", known) == ["NVDA", "ANET"]
+    assert _added("NASDAQ:NVDA;NYSE:ANET", known) == ["NVDA", "ANET"]
+
+
+def test_section_names_never_leak_from_a_mixed_paste():
+    known = {"NVDA", "ANET", *_TRAP_TICKERS}
+
+    assert _added("###Top AI Picks,NVDA,NASDAQ:ANET", known) == ["NVDA", "ANET"]
+    assert _added("###Top AI Picks,NVDA\n###ON Watch,NASDAQ:ANET", known) == ["NVDA", "ANET"]
+
+
+def test_plain_dotted_class_share_also_tries_the_dashed_form():
+    assert _texts_and_candidates("BRK.B") == [("BRK.B", ("BRK.B", "BRK-B"))]
+    assert _added("BRK.B,BF.B", {"BRK-B", "BF.B"}) == ["BRK-B", "BF.B"]
+
+
+def test_multi_line_paste_mixing_prefixed_and_plain_cells_keeps_every_cell():
+    known = {"NVDA", "AMD", "ANET", "MSFT", "AAPL", "TSLA", *_TRAP_TICKERS}
+
+    assert _added("NASDAQ:NVDA,NASDAQ:AMD\nMSFT,AAPL", known) == ["NVDA", "AMD", "MSFT", "AAPL"]
+    assert _added("NASDAQ:NVDA,NASDAQ:AMD,NYSE:ANET\nMSFT", known) == ["NVDA", "AMD", "ANET", "MSFT"]
+    assert _added("NVDA,NASDAQ:AAPL\nMSFT,NASDAQ:TSLA", known) == ["NVDA", "AAPL", "MSFT", "TSLA"]
+
+
+def test_headerless_table_with_a_link_column_reads_only_the_first_column():
+    known = {"NVDA", "AAPL", *_TRAP_TICKERS}
+
+    assert _added("NVDA,USA,https://x\nAAPL,USA,https://y", known) == ["NVDA", "AAPL"]
+
+
+def test_headerless_table_with_names_drops_section_cells_before_the_first_column():
+    known = {"NVDA", "AMD", "CORP", "MICRO", *_TRAP_TICKERS}
+
+    assert _added(
+        "###Top AI Picks,NVDA,NVIDIA Corp\n###ON Watch,AMD,Advanced Micro", known
+    ) == ["NVDA", "AMD"]
+
+
+_UNIVERSE = {
+    "NVDA", "AMD", "ANET", "MSFT", "AAPL", "TSLA", "BRK-B", "BF.B", "247540.KQ",
+    "005930.KS", "0700.HK", "0005.HK", "9988.HK", "6758.T", "SPY", "AIR", "BP",
+    "MC", "DXY", "BTCUSDT", *_TRAP_TICKERS,
+}
+_ALREADY_IN_WATCHLIST = {"MSFT"}
+
+
+def _outcome_by_cell(content):
+    tokens = parse_watchlist_import_tokens(content, "auto")
+    added, existing, invalid = split_import_results(tokens, _UNIVERSE, _ALREADY_IN_WATCHLIST)
+    outcome = {}
+    for token in tokens:
+        if token.text in invalid:
+            outcome[token.text] = "invalid"
+        elif any(candidate in added for candidate in token.candidates):
+            outcome[token.text] = "added"
+        elif any(candidate in existing for candidate in token.candidates):
+            outcome[token.text] = "existing"
+        else:
+            outcome[token.text] = "lost"
+    return outcome
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (
+            "NASDAQ:NVDA,NASDAQ:AMD\nMSFT,AAPL",
+            {"NASDAQ:NVDA": "added", "NASDAQ:AMD": "added", "MSFT": "existing", "AAPL": "added"},
+        ),
+        (
+            "NASDAQ:NVDA,NASDAQ:AMD,NYSE:ANET\nMSFT",
+            {"NASDAQ:NVDA": "added", "NASDAQ:AMD": "added", "NYSE:ANET": "added", "MSFT": "existing"},
+        ),
+        (
+            "NVDA,NASDAQ:AAPL\nMSFT,NASDAQ:TSLA",
+            {"NVDA": "added", "NASDAQ:AAPL": "added", "MSFT": "existing", "NASDAQ:TSLA": "added"},
+        ),
+        ("###Top AI Picks,NVDA\n###ON Watch,NASDAQ:ANET", {"NVDA": "added", "NASDAQ:ANET": "added"}),
+        ("###Top AI Picks,NVDA,NASDAQ:ANET", {"NVDA": "added", "NASDAQ:ANET": "added"}),
+        ("###Top AI Picks,NASDAQ:NVDA,###ON Watch,NYSE:ANET", {"NASDAQ:NVDA": "added", "NYSE:ANET": "added"}),
+        ("###Top AI Picks\nNASDAQ:NVDA NYSE:ANET", {"NASDAQ:NVDA": "added", "NYSE:ANET": "added"}),
+        (
+            "###Leaders,NASDAQ:NVDA\r\n###Watch,HKEX:700\n",
+            {"NASDAQ:NVDA": "added", "HKEX:700": "added"},
+        ),
+        (
+            "NASDAQ:NVDA,NYSE:ANET\nHKEX:700,TSE:6758",
+            {"NASDAQ:NVDA": "added", "NYSE:ANET": "added", "HKEX:700": "added", "TSE:6758": "added"},
+        ),
+        ("symbol,notes\nNVDA,BUY:NOW\nMSFT,ON", {"NVDA": "added", "MSFT": "existing"}),
+        ("Symbol,Notes\nNVDA,PT:200\nMSFT,NOW\nAAPL,", {"NVDA": "added", "MSFT": "existing", "AAPL": "added"}),
+        ("symbol,notes\nNVDA,NYSE:ON", {"NVDA": "added"}),
+        ("Ticker,Country,Link\nNVDA,USA,https://x\nAAPL,USA,https://y", {"NVDA": "added", "AAPL": "added"}),
+        ("symbol,name\nNVDA,NVIDIA\nMSFT,Microsoft\n", {"NVDA": "added", "MSFT": "existing"}),
+        ("symbol\tname\nAAPL\tApple Inc.\nMSFT\tMicrosoft\n", {"AAPL": "added", "MSFT": "existing"}),
+        (
+            "NVDA AAPL MSFT\nNASDAQ:TSLA",
+            {"NVDA": "added", "AAPL": "added", "MSFT": "existing", "NASDAQ:TSLA": "added"},
+        ),
+        ("NVDA MSFT,NASDAQ:AAPL", {"NVDA": "added", "MSFT": "existing", "NASDAQ:AAPL": "added"}),
+        (
+            "NASDAQ:NVDA NYSE:BRK.B\nNASDAQ:AAPL",
+            {"NASDAQ:NVDA": "added", "NYSE:BRK.B": "added", "NASDAQ:AAPL": "added"},
+        ),
+        ("NASDAQ:NVDA;NYSE:ANET", {"NASDAQ:NVDA": "added", "NYSE:ANET": "added"}),
+        (
+            "NASDAQ:NVDA NYSE:BRK.B\tTVC:DXY",
+            {"NASDAQ:NVDA": "added", "NYSE:BRK.B": "added", "TVC:DXY": "invalid"},
+        ),
+        (
+            "EURONEXT:AIR,LSE:BP,EURONEXT:MC,TVC:DXY,BINANCE:BTCUSDT",
+            {
+                "EURONEXT:AIR": "invalid",
+                "LSE:BP": "invalid",
+                "EURONEXT:MC": "invalid",
+                "TVC:DXY": "invalid",
+                "BINANCE:BTCUSDT": "invalid",
+            },
+        ),
+        (
+            "KRX:247540,KRX:005930,NYSE:BRK.B,NYSE:BF.B,EURONEXT:AIR,NASDAQ:NVDA,NVDA",
+            {
+                "KRX:247540": "added",
+                "KRX:005930": "added",
+                "NYSE:BRK.B": "added",
+                "NYSE:BF.B": "added",
+                "EURONEXT:AIR": "invalid",
+                "NASDAQ:NVDA": "added",
+                "NVDA": "added",
+            },
+        ),
+        ("NVDA, msft\nAAPL\tNVDA\n\n", {"NVDA": "added", "MSFT": "existing", "AAPL": "added"}),
+        ("AAPL,MSFT\nNVDA", {"AAPL": "added", "MSFT": "existing", "NVDA": "added"}),
+        ("BRK.B,BF.B", {"BRK.B": "added", "BF.B": "added"}),
+        ('"NVDA","MSFT"\n"AAPL"', {"NVDA": "added", "MSFT": "existing", "AAPL": "added"}),
+        ('AAPL,"Apple, Inc."\nMSFT,"Microsoft, Corp"', {"AAPL": "added", "MSFT": "existing"}),
+        # #681: fully quoted single column or single line.
+        ('"NVDA"\n"MSFT"', {"NVDA": "added", "MSFT": "existing"}),
+        ('"NVDA","MSFT","AAPL"', {"NVDA": "added", "MSFT": "existing", "AAPL": "added"}),
+        # #681: lines mixing spaces and commas keep every cell.
+        (
+            "NVDA, AMD, MSFT\nAAPL TSLA",
+            {"NVDA": "added", "AMD": "added", "MSFT": "existing", "AAPL": "added", "TSLA": "added"},
+        ),
+        # #681: a section cell ends at any cell separator.
+        ("###Top AI Picks;NVDA\nAAPL", {"NVDA": "added", "AAPL": "added"}),
+        ("###Top AI Picks\tNVDA\nAAPL", {"NVDA": "added", "AAPL": "added"}),
+        # A spreadsheet row splits on tabs only, so names keep their commas.
+        ("AAPL\tApple, Inc.\nMSFT\tMicrosoft, Corp", {"AAPL": "added", "MSFT": "existing"}),
+        ('AAPL,"The ""Apple"" Co"\nMSFT,"Microsoft\nCorp"', {"AAPL": "added", "MSFT": "existing"}),
+        # A tab line whose cell is itself a symbol list keeps every symbol.
+        (
+            "NVDA,MSFT\tAAPL\nTSLA",
+            {"NVDA": "added", "MSFT": "existing", "AAPL": "added", "TSLA": "added"},
+        ),
+        ("NVDA;AMD\tNASDAQ:ANET\nTSLA", {"NVDA": "added", "AMD": "added", "NASDAQ:ANET": "added", "TSLA": "added"}),
+        # ...but a name with a comma, or a quoted list, stays one cell.
+        ('AAPL\t"NVDA,MSFT"\nTSLA\tTesla, Inc.', {"AAPL": "added", "TSLA": "added"}),
+        # With no delimiter anywhere, every line is a word list, header or not.
+        ("symbol\nNVDA MSFT\nAAPL", {"NVDA": "added", "MSFT": "existing", "AAPL": "added"}),
+        ("Ticker\nNVDA\nAAPL TSLA", {"NVDA": "added", "AAPL": "added", "TSLA": "added"}),
+        # A one-word cell is a ticker in any case.
+        ("Nvda,Msft\nAapl,Tsla", {"NVDA": "added", "MSFT": "existing", "AAPL": "added", "TSLA": "added"}),
+        # A header's columns hold even when a tab row's cell is a list.
+        ("notes\tsymbol\nNVDA,MSFT\tAAPL", {"AAPL": "added"}),
+        ("Symbol\tNotes\nNVDA\tAMD,TSLA\nMSFT\tx", {"NVDA": "added", "MSFT": "existing"}),
+        # A malformed header mixing tabs and commas never raises.
+        ("symbol,name\tx\nNVDA,NVIDIA\ty\nMSFT,Microsoft\tz", {"NVDA": "added", "MSFT,MICROSOFT": "invalid"}),
+        # A tab inside a quoted cell is not a column separator.
+        ('symbol,notes\rNVDA,"Apple\tInc."\rMSFT,Microsoft', {"NVDA": "added", "MSFT": "existing"}),
+        ('NVDA,"Buy zone\nnext\tWeek"\nAAPL,Hold', {"NVDA": "added", "AAPL": "added"}),
+        # A lone header word labels a list; it names no column to read.
+        ("symbol\nMSFT,NVDA\nAAPL", {"MSFT": "existing", "NVDA": "added", "AAPL": "added"}),
+        ("Ticker\nNVDA,NVIDIA Corp\nAMD,Advanced Micro", {"NVDA": "added", "AMD": "added"}),
+        # Classic Mac line endings: a bare carriage return ends a row too.
+        ("NVDA\rMSFT\rAAPL", {"NVDA": "added", "MSFT": "existing", "AAPL": "added"}),
+        ("symbol,notes\rNVDA,BUY\r\nAAPL,x", {"NVDA": "added", "AAPL": "added"}),
+        # An unclosed quote never swallows the rest of the paste.
+        ('"NVDA\nAAPL', {"NVDA": "added", "AAPL": "added"}),
+    ],
+)
+def test_every_symbol_cell_is_imported_skipped_or_reported(content, expected):
+    assert _outcome_by_cell(content) == expected
+
+
+def test_tradingview_prefix_suffixes_come_from_the_market_registry():
+    from app.services.watchlist_import_service import _TRADINGVIEW_PREFIX_SUFFIXES
+
+    assert _TRADINGVIEW_PREFIX_SUFFIXES == {
+        "NASDAQ": ("",),
+        "NYSE": ("",),
+        "AMEX": ("",),
+        "NYSEARCA": ("",),
+        "BATS": ("",),
+        "CBOE": ("",),
+        "OTC": ("",),
+        "HKEX": (".HK",),
+        "TSE": (".T",),
+        "TWSE": (".TW",),
+        "TPEX": (".TWO",),
+        "KRX": (".KS", ".KQ"),
+        "SSE": (".SS",),
+        "SZSE": (".SZ",),
+        "SGX": (".SI",),
+        "ASX": (".AX",),
+        "MYX": (".KL",),
+        "TSX": (".TO",),
+        "TSXV": (".V",),
+        "XETR": (".DE",),
+        "FWB": (".F",),
+        "NSE": (".NS",),
+        "BSE": (".BO",),
+    }
+
+
+def test_text_format_unquotes_cells():
+    assert _plain_import_symbols('"NVDA"\n"MSFT","AAPL"', format_hint="text") == [
+        "NVDA",
+        "MSFT",
+        "AAPL",
+    ]
+
+
+def test_text_format_splits_on_bare_carriage_returns():
+    assert _plain_import_symbols("NVDA\rMSFT\r\nAAPL", format_hint="text") == ["NVDA", "MSFT", "AAPL"]
+
+
+def test_a_paste_of_only_symbols_imports_every_symbol_whatever_the_separators():
+    """Property check over seeded random pastes: no separator mix loses a symbol."""
+    import random
+
+    # Title-case tickers ("Nvda") are covered separately: on a tab line or in a
+    # multi-word cell they cannot be told from a name such as "Apple".
+    symbols = ["NVDA", "MSFT", "AAPL", "TSLA", "AMD", "BRK.B", "NASDAQ:ANET", "HKEX:700", "0700.HK", "msft"]
+    separators = [",", ", ", ";", "\t", " ", "\n", "\r\n", "\r", " ,", "\t\t"]
+    prefixes = ["symbol\n", "Ticker\n", "###Top AI Picks,", "###Watch\n", "###Top AI Picks\t"]
+    rng = random.Random(681)
+    for _ in range(3000):
+        count = rng.randint(1, 8)
+        used, parts = set(), []
+        for index in range(count):
+            symbol = rng.choice(symbols)
+            used.add(symbol.upper())
+            parts.append(f'"{symbol}"' if rng.random() < 0.15 else symbol)
+            if index < count - 1:
+                parts.append(rng.choice(separators))
+        if rng.random() < 0.2:
+            parts.insert(0, rng.choice(prefixes))
+        content = "".join(parts)
+
+        imported = {token.text for token in parse_watchlist_import_tokens(content)}
+
+        assert used <= imported, (content, sorted(used - imported))
+
+
+def test_title_case_tickers_import_as_one_word_cells():
+    """Phone autocapitalize can send "Nvda"; one-word cells keep it a ticker."""
+    import random
+
+    symbols = ["Nvda", "Msft", "AAPL", "tsla", "Amd"]
+    rng = random.Random(687)
+    for _ in range(2000):
+        picked = [rng.choice(symbols) for _ in range(rng.randint(2, 6))]
+        content = "".join(
+            symbol + (rng.choice([",", ", ", ";", "\n", "\r\n"]) if index < len(picked) - 1 else "")
+            for index, symbol in enumerate(picked)
+        )
+
+        imported = {token.text for token in parse_watchlist_import_tokens(content)}
+
+        assert {symbol.upper() for symbol in picked} <= imported, content

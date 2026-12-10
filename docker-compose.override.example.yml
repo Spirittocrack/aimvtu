@@ -1,0 +1,9 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+services:
+  redis:
+    ports:
+      - "6379:6379"
+
+  postgres:
+    ports:
+      - "5432:5432"

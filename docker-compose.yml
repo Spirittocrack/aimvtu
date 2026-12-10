@@ -1,0 +1,440 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+x-backend-build: &backend-build
+  context: .
+  dockerfile: backend/Dockerfile
+  args:
+    INSTALL_THEME_ML: ${INSTALL_THEME_ML:-false}
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-stockscanner}:${POSTGRES_PASSWORD:-stockscanner}@postgres:5432/${POSTGRES_DB:-stockscanner}
+  POSTGRES_DB: ${POSTGRES_DB:-stockscanner}
+  POSTGRES_USER: ${POSTGRES_USER:-stockscanner}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stockscanner}
+  ENABLED_MARKETS: ${ENABLED_MARKETS:-US}
+  MARKET_DATA_SOURCE_MODE: ${MARKET_DATA_SOURCE_MODE:-github_first}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_CACHE_HOST: ${REDIS_CACHE_HOST:-redis-cache}
+  REDIS_CACHE_PORT: ${REDIS_CACHE_PORT:-6379}
+  CELERY_BROKER_URL: redis://redis:6379/0
+  CELERY_RESULT_BACKEND: redis://redis:6379/1
+  API_HOST: 0.0.0.0
+  API_PORT: "8000"
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://localhost:80,http://frontend}
+  SERVER_AUTH_PASSWORD: ${SERVER_AUTH_PASSWORD:?Set SERVER_AUTH_PASSWORD in your Docker environment}
+  SERVER_AUTH_SESSION_SECRET: ${SERVER_AUTH_SESSION_SECRET:-}
+  SERVER_AUTH_SECURE_COOKIE: ${SERVER_AUTH_SECURE_COOKIE:-false}
+  SERVER_EXPOSE_API_DOCS: ${SERVER_EXPOSE_API_DOCS:-false}
+  ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+  ADMIN_PRINCIPAL_ID: ${ADMIN_PRINCIPAL_ID:-}
+  FEATURE_GROUPED_SCAN_FILTERS: ${FEATURE_GROUPED_SCAN_FILTERS:-false}
+  OPTIONS_ANALYTICS_ENABLED: ${OPTIONS_ANALYTICS_ENABLED:-false}
+  HERMES_API_BASE: ${HERMES_API_BASE:-http://hermes:8642/v1}
+  HERMES_API_KEY: ${HERMES_API_KEY:-}
+  HERMES_MODEL: ${HERMES_MODEL:-hermes-agent}
+  HERMES_REQUEST_TIMEOUT_SECONDS: ${HERMES_REQUEST_TIMEOUT_SECONDS:-120}
+  MCP_API_KEY: ${MCP_API_KEY:-}
+  OPENDART_API_KEY: ${OPENDART_API_KEY:-}
+  ZAI_API_KEY: ${ZAI_API_KEY:-}
+  ZAI_API_KEYS: ${ZAI_API_KEYS:-}
+  ZAI_API_BASE: ${ZAI_API_BASE:-https://api.z.ai/api/paas/v4}
+  THEME_DEVELOPMENT_TRACKING_ENABLED: ${THEME_DEVELOPMENT_TRACKING_ENABLED:-false}
+  LIVE_ATTACHMENT_PREPARATION_ENABLED: ${LIVE_ATTACHMENT_PREPARATION_ENABLED:-false}
+  LIVE_ATTACHMENT_PROVIDER: ${LIVE_ATTACHMENT_PROVIDER:-auto}
+  LIVE_ATTACHMENT_ANTHROPIC_MODEL: ${LIVE_ATTACHMENT_ANTHROPIC_MODEL:-}
+  MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+  MINIMAX_API_BASE: ${MINIMAX_API_BASE:-https://api.minimax.io/v1}
+  OPENCODE_GO_API_KEY: ${OPENCODE_GO_API_KEY:-}
+  OPENCODE_GO_API_BASE: ${OPENCODE_GO_API_BASE:-https://opencode.ai/zen/go/v1}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_API_KEYS: ${GROQ_API_KEYS:-}
+  X_INGEST_PROVIDER: ${X_INGEST_PROVIDER:-official}
+  TWITTER_BEARER_TOKEN: ${TWITTER_BEARER_TOKEN:-}
+  X_API_MAX_PAGES_PER_SOURCE: ${X_API_MAX_PAGES_PER_SOURCE:-10}
+  X_API_MAX_RESULTS_PER_PAGE: ${X_API_MAX_RESULTS_PER_PAGE:-50}
+  XUI_LIMIT_PER_SOURCE: ${XUI_LIMIT_PER_SOURCE:-50}
+  TWITTER_REQUEST_DELAY: ${TWITTER_REQUEST_DELAY:-5.0}
+  SOCIAL_SIGNALS_MODE: ${SOCIAL_SIGNALS_MODE:-off}
+  SOCIAL_INGEST_PROVIDER: ${SOCIAL_INGEST_PROVIDER:-disabled}
+  SOCIAL_REFRESH_HOURS: ${SOCIAL_REFRESH_HOURS:-6}
+  SOCIAL_MANUAL_REFRESH_COOLDOWN_SECONDS: ${SOCIAL_MANUAL_REFRESH_COOLDOWN_SECONDS:-3600}
+  SOCIAL_STALE_AFTER_HOURS: ${SOCIAL_STALE_AFTER_HOURS:-7}
+  SOCIAL_INITIAL_BACKFILL_DAYS: ${SOCIAL_INITIAL_BACKFILL_DAYS:-14}
+  SOCIAL_INITIAL_BACKFILL_LIMIT_PER_SOURCE: ${SOCIAL_INITIAL_BACKFILL_LIMIT_PER_SOURCE:-1000}
+  SOCIAL_INCREMENTAL_LIMIT_PER_SOURCE: ${SOCIAL_INCREMENTAL_LIMIT_PER_SOURCE:-200}
+  SOCIAL_OFFICIAL_DAILY_POST_LIMIT: ${SOCIAL_OFFICIAL_DAILY_POST_LIMIT:-2000}
+  SOCIAL_LLM_DAILY_BUDGET_USD: ${SOCIAL_LLM_DAILY_BUDGET_USD:-2.00}
+  ECONOMIC_PROVISIONAL_RETIREMENT_ENABLED: ${ECONOMIC_PROVISIONAL_RETIREMENT_ENABLED:-true}
+  SOCIAL_LLM_BUDGET_TIMEZONE: ${SOCIAL_LLM_BUDGET_TIMEZONE:-Asia/Singapore}
+  SOCIAL_LLM_BATCH_SIZE: ${SOCIAL_LLM_BATCH_SIZE:-20}
+  SOCIAL_LLM_MIN_INTERVAL_SECONDS: ${SOCIAL_LLM_MIN_INTERVAL_SECONDS:-5}
+  SOCIAL_LLM_MAX_CALLS_PER_RUN: ${SOCIAL_LLM_MAX_CALLS_PER_RUN:-20}
+  SOCIAL_LLM_MAX_CALLS_PER_DAY: ${SOCIAL_LLM_MAX_CALLS_PER_DAY:-80}
+  SOCIAL_MARKET_CLOSE_GRACE_MINUTES: ${SOCIAL_MARKET_CLOSE_GRACE_MINUTES:-120}
+  LLM_DEFAULT_PROVIDER: ${LLM_DEFAULT_PROVIDER:-groq}
+  LLM_CHATBOT_MODEL: ${LLM_CHATBOT_MODEL:-}
+  LLM_RESEARCH_MODEL: ${LLM_RESEARCH_MODEL:-}
+  LLM_FALLBACK_ENABLED: ${LLM_FALLBACK_ENABLED:-true}
+  STATIC_EXPORT_ENABLED: ${STATIC_EXPORT_ENABLED:-false}
+  # Output path is intentionally NOT configurable in Docker: the backend's
+  # /app/data/static-site (via the ./data:/app/data mount) must stay aligned
+  # with the frontend's ./data/static-site:/usr/share/nginx/static-data bind.
+  STATIC_EXPORT_OUTPUT_DIR: /app/data/static-site
+
+x-celery-env: &celery-env
+  <<: *app-env
+  TZ: ${CELERY_TIMEZONE:-America/New_York}
+  CELERY_TIMEZONE: ${CELERY_TIMEZONE:-America/New_York}
+  # A worker process runs one task at a time, so its pool stays small; the
+  # backend keeps DB_POOL_SIZE/DB_MAX_OVERFLOW for concurrent requests.
+  DB_POOL_SIZE: ${CELERY_DB_POOL_SIZE:-2}
+  DB_MAX_OVERFLOW: ${CELERY_DB_MAX_OVERFLOW:-3}
+
+x-worker-common: &worker-common
+  build: *backend-build
+  environment: &worker-env
+    <<: *celery-env
+    HOME: /app/data
+  volumes:
+    - ./data:/app/data
+  depends_on:
+    backend:
+      condition: service_healthy
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    redis-cache:
+      condition: service_healthy
+  stop_grace_period: 30s
+  restart: unless-stopped
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --raw INFO persistence | tr -d '\\r' | grep -q '^loading:0$'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 120s
+    restart: unless-stopped
+
+  # Rebuildable cache (CACHE_REDIS_DB): price frames, fundamentals and other
+  # payloads with a TTL. It persists nothing and, at maxmemory, evicts only
+  # keys with a TTL, so cache growth never reaches the AOF broker above and
+  # TTL-less telemetry counters stay. A cold start refills from
+  # PostgreSQL. Locks, leases, rate budgets, the worker roster, partial-bar
+  # markers, price warmup records and group cache epochs stay on the broker
+  # Redis (redis_pool.get_coordination_redis_client).
+  redis-cache:
+    image: redis:7-alpine
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      # Four markets' SSCF2 frames plus fundamentals: ~0.46 GiB, estimated by
+      # re-encoding live frames (2026-12-10). A bulk read's reply buffer also
+      # counts toward the cap.
+      - ${REDIS_CACHE_MAXMEMORY:-1gb}
+      - --maxmemory-policy
+      - volatile-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    # lz4 compresses new TOAST values (large JSON documents) faster and with
+    # less CPU than the default pglz. Values already stored keep their method.
+    # The memory settings fit the prod overlay's 1G limit; random_page_cost
+    # assumes SSD storage.
+    command:
+      - postgres
+      - -c
+      - default_toast_compression=lz4
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=640MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - max_connections=120
+    # Parallel hash joins live in /dev/shm: three participants at 2x work_mem
+    # outgrow Docker's 64MB default.
+    shm_size: 256m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-stockscanner}
+      POSTGRES_USER: ${POSTGRES_USER:-stockscanner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stockscanner}
+    volumes:
+      - ./docker-data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stockscanner} -d ${POSTGRES_DB:-stockscanner}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  hermes:
+    image: ${HERMES_IMAGE:-nousresearch/hermes-agent:v1.0.0}
+    platform: ${HERMES_PLATFORM:-linux/amd64}
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    profiles: ["assistant"]
+    command: ["gateway"]
+    environment:
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_PORT: "8642"
+      API_SERVER_KEY: ${HERMES_API_KEY:-}
+      HERMES_INFERENCE_PROVIDER: ${HERMES_INFERENCE_PROVIDER:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      GLM_API_KEY: ${GLM_API_KEY:-}
+      ZAI_API_KEY: ${ZAI_API_KEY:-}
+      Z_AI_API_KEY: ${Z_AI_API_KEY:-}
+      GLM_BASE_URL: ${GLM_BASE_URL:-${ZAI_API_BASE:-https://api.z.ai/api/paas/v4}}
+      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+      MINIMAX_BASE_URL: ${MINIMAX_BASE_URL:-${MINIMAX_API_BASE:-https://api.minimax.io/v1}}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      SERPER_API_KEY: ${SERPER_API_KEY:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+    volumes:
+      - "${HERMES_DATA_DIR:-./data/hermes}:/opt/data"
+      - ./integrations/hermes/skills:/opt/external-skills:ro
+    expose:
+      - "8642"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backend:
+    build: *backend-build
+    environment:
+      <<: *app-env
+      THEME_MEASUREMENT_ENABLED: ${THEME_MEASUREMENT_ENABLED:-false}
+      THEME_MEASUREMENT_WORKSPACE_STAGE: ${THEME_MEASUREMENT_WORKSPACE_STAGE:-control}
+      THEME_MEASUREMENT_ENVIRONMENT: ${THEME_MEASUREMENT_ENVIRONMENT:-production}
+      THEME_MEASUREMENT_RELEASE: ${THEME_MEASUREMENT_RELEASE:-unknown}
+      THEME_MEASUREMENT_DEVICE_KEYS_ALLOWED: ${THEME_MEASUREMENT_DEVICE_KEYS_ALLOWED:-false}
+      THEME_MEASUREMENT_EXPERIMENT_SALT: ${THEME_MEASUREMENT_EXPERIMENT_SALT:-}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/readyz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # The backend migrates inside its lifespan before it serves HTTP. A revision that
+      # builds an index on a large table can run for minutes; while it does, /readyz is
+      # not up and the container is momentarily unhealthy. The worker tier waits on
+      # `service_healthy`, so a short grace aborts the deploy with
+      # "dependency failed to start: container <backend> is unhealthy" and leaves the
+      # Celery containers down. Keep this above the longest expected migration.
+      start_period: 900s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  celery-general:
+    <<: *worker-common
+    environment:
+      <<: *worker-env
+      CELERY_TASK_PROFILE: general
+    # A forked child's RSS starts at the parent's (~400 MiB here), so this cap
+    # recycles a child once a task grows it ~50 MiB: two children stay well
+    # inside the prod overlay's 1G.
+    command: >
+      celery -A app.celery_app worker --pool=prefork --loglevel=info --concurrency=2
+      --max-tasks-per-child=${CELERY_GENERAL_MAX_TASKS_PER_CHILD:-20}
+      --max-memory-per-child=${CELERY_GENERAL_MAX_MEMORY_PER_CHILD_KB:-450000}
+      --without-mingle --without-gossip -Q celery -n general@%h
+
+  celery-datafetch:
+    <<: *worker-common
+    environment:
+      <<: *worker-env
+      CELERY_TASK_PROFILE: datafetch
+    command: >
+      sh -c 'QUEUES="$$(python scripts/compose_enabled_markets.py queues --markets "$${ENABLED_MARKETS:-US}")" &&
+      exec celery -A app.celery_app worker --pool=prefork --loglevel=info --concurrency=1
+      --max-tasks-per-child=${CELERY_DATAFETCH_MAX_TASKS_PER_CHILD:-10}
+      --max-memory-per-child=${CELERY_DATAFETCH_MAX_MEMORY_PER_CHILD_KB:-400000}
+      --without-mingle --without-gossip -Q "$$QUEUES" -n datafetch-global@%h'
+
+  celery-social:
+    <<: *worker-common
+    image: ${SOCIAL_PUBLIC_WORKER_IMAGE:-stock-screener-social:local}
+    build:
+      <<: *backend-build
+      target: public
+    profiles: ["social"]
+    user: "1000:1000"
+    environment:
+      <<: *worker-env
+      CELERY_TASK_PROFILE: social
+    command: celery -A app.celery_app worker --pool=prefork --loglevel=info --concurrency=1 --max-tasks-per-child=${CELERY_SOCIAL_MAX_TASKS_PER_CHILD:-10} --max-memory-per-child=${CELERY_SOCIAL_MAX_MEMORY_PER_CHILD_KB:-700000} --without-mingle --without-gossip -Q social_ingestion -n social@%h
+
+  # One worker per family serves every enabled market. Neither has a Compose
+  # profile, so a plain `docker compose up -d` always gives each
+  # market_jobs_<m> and user_scans_<m> queue a consumer.
+  # ponytail: the fallback runs app.tasks.market_queues directly so PR
+  # quickstart-smoke (which pairs this file with main's older image) boots
+  # before the new compose_enabled_markets subcommands are published.
+  celery-marketjobs:
+    <<: *worker-common
+    environment:
+      <<: *worker-env
+      CELERY_TASK_PROFILE: marketjobs
+    command: >
+      sh -c 'QUEUES="$$(python scripts/compose_enabled_markets.py market-job-queues --markets "$${ENABLED_MARKETS:-US}" 2>/dev/null ||
+      python -c "import sys; from app.deployment.enabled_markets import normalize_deployment_enabled_markets as n; from app.tasks.market_queues import all_market_job_queues as q; print(*q(n(sys.argv[1])), sep=chr(44))" "$${ENABLED_MARKETS:-US}")" &&
+      exec celery -A app.celery_app worker --pool=prefork --loglevel=info --concurrency=${CELERY_MARKETJOBS_CONCURRENCY:-1}
+      --max-tasks-per-child=${CELERY_MARKETJOBS_MAX_TASKS_PER_CHILD:-10}
+      --without-mingle --without-gossip -Q "$$QUEUES" -n marketjobs-global@%h'
+
+  celery-userscans:
+    <<: *worker-common
+    environment:
+      <<: *worker-env
+      CELERY_TASK_PROFILE: userscans
+    command: >
+      sh -c 'QUEUES="$$(python scripts/compose_enabled_markets.py user-scan-queues --markets "$${ENABLED_MARKETS:-US}" 2>/dev/null ||
+      python -c "import sys; from app.deployment.enabled_markets import normalize_deployment_enabled_markets as n; from app.tasks.market_queues import SHARED_USER_SCANS_QUEUE as s, user_scans_queue_for_market as u; print(s, *(u(m) for m in n(sys.argv[1])), sep=chr(44))" "$${ENABLED_MARKETS:-US}")" &&
+      exec celery -A app.celery_app worker --pool=prefork --loglevel=info --concurrency=${CELERY_USERSCANS_CONCURRENCY:-1}
+      --max-tasks-per-child=${CELERY_USERSCANS_MAX_TASKS_PER_CHILD:-25}
+      --without-mingle --without-gossip -Q "$$QUEUES" -n userscans-global@%h'
+
+  celery-beat:
+    build: *backend-build
+    command: sh -c "rm -f /app/data/celerybeat-schedule && celery -A app.celery_app beat --loglevel=info --schedule=/app/data/celerybeat-schedule"
+    environment:
+      <<: *celery-env
+      CELERY_TASK_PROFILE: beat
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      backend:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  db-backup:
+    image: postgres:16-alpine
+    profiles: ["backup"]
+    entrypoint: /bin/sh
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-stockscanner}
+      POSTGRES_DB: ${POSTGRES_DB:-stockscanner}
+      POSTGRES_USER: ${POSTGRES_USER:-stockscanner}
+    command:
+      - -c
+      - |
+        is_valid_backup() {
+          [ -s "$$1" ]
+        } && \
+        prune_backups() {
+          KEEP_PATH="$$1"
+          mkdir -p /app/data/backups
+          find /app/data/backups -maxdepth 1 -type f \
+            \( -name 'stockscanner_*.dump' -o -name '.stockscanner_backup_in_progress.dump' \) \
+            ! -path "$$KEEP_PATH" \
+            -exec rm -f {} +
+        } && \
+        EXISTING_KEEP="" && \
+        for CANDIDATE in $$(ls -1t /app/data/backups/stockscanner_*.dump 2>/dev/null); do \
+          if is_valid_backup "$$CANDIDATE"; then \
+            EXISTING_KEEP="$$CANDIDATE"; \
+            break; \
+          fi; \
+        done && \
+        if [ -n "$$EXISTING_KEEP" ]; then \
+          prune_backups "$$EXISTING_KEEP"; \
+          echo "Retained existing valid backup: $$EXISTING_KEEP"; \
+        fi && \
+        echo "Backup service started. Running every 24h." && \
+        sleep 300 && \
+        while true; do
+          mkdir -p /app/data/backups
+          TMP_DEST="/app/data/backups/.stockscanner_backup_in_progress.dump"
+          DEST="/app/data/backups/stockscanner_$$(date +%Y%m%d_%H%M%S).dump"
+          rm -f "$$TMP_DEST"
+          pg_dump \
+            --host=postgres \
+            --username="$${POSTGRES_USER}" \
+            --dbname="$${POSTGRES_DB}" \
+            --format=custom \
+            --file="$$TMP_DEST" 2>&1
+          if [ $$? -eq 0 ] && is_valid_backup "$$TMP_DEST"; then
+            mv "$$TMP_DEST" "$$DEST"
+            prune_backups "$$DEST"
+            echo "$$(date): Backup OK -> $$DEST ($$(du -h $$DEST | cut -f1)); retained newest valid backup only"
+          else
+            rm -f "$$TMP_DEST"
+            echo "$$(date): Backup FAILED or validation failed"
+          fi
+          sleep 86400
+        done
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    volumes:
+      # Pre-baked static-data bundles written by the scheduled Celery export
+      # (STATIC_EXPORT_ENABLED=true); served by nginx at /static-data/.
+      - ./data/static-site:/usr/share/nginx/static-data:ro
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/nginx-health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  redis_data:

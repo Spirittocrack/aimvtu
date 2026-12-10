@@ -1,0 +1,192 @@
+{
+  "refresh_all_fundamentals:empty": {
+    "calls": [
+      [
+        "mark_market_activity_started",
+        {
+          "lifecycle": "weekly_refresh",
+          "market": "KR",
+          "message": "Refreshing fundamentals",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals"
+        }
+      ],
+      [
+        "mark_market_activity_failed",
+        {
+          "lifecycle": "weekly_refresh",
+          "market": "KR",
+          "message": "No active stocks found",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals"
+        }
+      ]
+    ],
+    "fetched": [],
+    "result": {
+      "error": "No active stocks found"
+    }
+  },
+  "refresh_all_fundamentals:fatal": {
+    "calls": [
+      [
+        "mark_market_activity_started",
+        {
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals"
+        }
+      ],
+      [
+        "_mark_market_activity_failed_safely",
+        {
+          "current": 0,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "universe unavailable",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 0
+        }
+      ]
+    ],
+    "fetched": [],
+    "result": {
+      "error": "universe unavailable"
+    }
+  },
+  "refresh_all_fundamentals:fetch": {
+    "calls": [
+      [
+        "mark_market_activity_started",
+        {
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals"
+        }
+      ],
+      [
+        "progress",
+        {
+          "current": 0,
+          "force": true,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 2
+        }
+      ],
+      [
+        "progress",
+        {
+          "current": 1,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 2
+        }
+      ],
+      [
+        "progress",
+        {
+          "current": 2,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 2
+        }
+      ],
+      [
+        "progress",
+        {
+          "current": 2,
+          "force": true,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 2
+        }
+      ],
+      [
+        "mark_market_activity_completed",
+        {
+          "current": 2,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Fundamentals refresh completed",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 2
+        }
+      ]
+    ],
+    "fetched": [
+      "0700.HK",
+      "AAPL"
+    ],
+    "result": {
+      "eps_rating_task_id": "eps",
+      "failed": 0,
+      "failed_symbols": [],
+      "skipped": 0,
+      "total_stocks": 2,
+      "updated": 2
+    }
+  },
+  "refresh_all_fundamentals:github": {
+    "calls": [
+      [
+        "mark_market_activity_started",
+        {
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals"
+        }
+      ],
+      [
+        "progress",
+        {
+          "current": 1,
+          "force": true,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Refreshing fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 1
+        }
+      ],
+      [
+        "mark_market_activity_completed",
+        {
+          "current": 1,
+          "lifecycle": "weekly_refresh",
+          "market": "US",
+          "message": "Fundamentals refresh completed from GitHub bundle",
+          "stage_key": "fundamentals",
+          "task_name": "app.tasks.fundamentals_tasks.refresh_all_fundamentals",
+          "total": 1
+        }
+      ]
+    ],
+    "fetched": [],
+    "result": {
+      "eps_rating_task_id": "eps",
+      "github_sync_status": "success",
+      "import": null,
+      "market": "US",
+      "source": "github",
+      "source_revision": null,
+      "status": "success"
+    }
+  }
+}

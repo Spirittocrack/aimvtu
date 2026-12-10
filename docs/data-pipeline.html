@@ -1,0 +1,1419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>stock-screen Data Pipeline</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f5f7fb;
+    --paper: #ffffff;
+    --paper-soft: #eef3f8;
+    --ink: #18262f;
+    --muted: #667789;
+    --line: #cbd7e3;
+    --line-strong: #94a8bc;
+    --source: #2d7f9f;
+    --source-soft: #e2f3f8;
+    --process: #5963b1;
+    --process-soft: #eceefe;
+    --postgres: #c17a23;
+    --postgres-soft: #fff0dc;
+    --redis: #b64756;
+    --redis-soft: #fde9ed;
+    --consumer: #33885e;
+    --consumer-soft: #e3f5ea;
+    --control: #6d7680;
+    --control-soft: #edf0f3;
+    --shadow: 0 18px 45px rgba(24, 38, 47, 0.08);
+    --radius: 8px;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    background:
+      linear-gradient(90deg, rgba(203, 215, 227, 0.35) 1px, transparent 1px),
+      linear-gradient(rgba(203, 215, 227, 0.35) 1px, transparent 1px),
+      var(--bg);
+    background-size: 32px 32px;
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.5;
+  }
+
+  a {
+    color: inherit;
+  }
+
+  .shell {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 28px;
+  }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
+    gap: 24px;
+    align-items: stretch;
+    margin-bottom: 24px;
+  }
+
+  .hero-main,
+  .hero-side,
+  .section {
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+
+  .hero-main {
+    padding: 32px;
+  }
+
+  .eyebrow {
+    margin: 0 0 12px;
+    color: var(--source);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  h1 {
+    max-width: 920px;
+    margin: 0 0 14px;
+    font-size: clamp(36px, 5vw, 72px);
+    line-height: 0.98;
+    letter-spacing: 0;
+  }
+
+  .lead {
+    max-width: 920px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 18px;
+  }
+
+  .hero-side {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    background: var(--line);
+  }
+
+  .fact {
+    min-height: 134px;
+    padding: 22px;
+    background: var(--paper);
+  }
+
+  .fact strong {
+    display: block;
+    margin-bottom: 8px;
+    font-family: var(--mono);
+    font-size: 30px;
+    line-height: 1;
+  }
+
+  .fact span {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .nav {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+  }
+
+  .nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 7px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    text-decoration: none;
+  }
+
+  .nav a:hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+
+  .section {
+    margin-top: 24px;
+    padding: 26px;
+  }
+
+  .section h2 {
+    margin: 0 0 8px;
+    font-size: 26px;
+    line-height: 1.15;
+    letter-spacing: 0;
+  }
+
+  .section-intro {
+    max-width: 960px;
+    margin: 0 0 22px;
+    color: var(--muted);
+  }
+
+  code {
+    padding: 1px 5px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--paper-soft);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+
+  .chip,
+  .mini-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .chip::before,
+  .mini-chip::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--dot, var(--line-strong));
+  }
+
+  .chip.source,
+  .mini-chip.source {
+    --dot: var(--source);
+  }
+
+  .chip.process,
+  .mini-chip.process {
+    --dot: var(--process);
+  }
+
+  .chip.postgres,
+  .mini-chip.postgres {
+    --dot: var(--postgres);
+  }
+
+  .chip.redis,
+  .mini-chip.redis {
+    --dot: var(--redis);
+  }
+
+  .chip.consumer,
+  .mini-chip.consumer {
+    --dot: var(--consumer);
+  }
+
+  .chip.control,
+  .mini-chip.control {
+    --dot: var(--control);
+  }
+
+  .diagram-wrap {
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+
+  .pipeline-grid {
+    min-width: 1260px;
+    display: grid;
+    grid-template-columns: 135px 150px 270px 36px minmax(280px, 1fr) 36px minmax(280px, 1fr);
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  .grid-head {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 8px 10px;
+    border-bottom: 2px solid var(--line-strong);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .lane-label {
+    display: flex;
+    align-items: center;
+    min-height: 112px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper-soft);
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .lane-label small {
+    display: block;
+    margin-top: 5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .queue {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 112px;
+    padding: 12px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--control-soft);
+  }
+
+  .queue strong {
+    color: var(--control);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .queue span {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .card {
+    min-width: 0;
+    min-height: 112px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    overflow-wrap: break-word;
+  }
+
+  .card.source {
+    border-color: rgba(45, 127, 159, 0.35);
+    background: var(--source-soft);
+  }
+
+  .card.process {
+    border-color: rgba(89, 99, 177, 0.35);
+    background: var(--process-soft);
+  }
+
+  .card.postgres {
+    border-color: rgba(193, 122, 35, 0.45);
+    background: var(--postgres-soft);
+  }
+
+  .card.redis {
+    border-color: rgba(182, 71, 86, 0.38);
+    background: var(--redis-soft);
+  }
+
+  .card.consumer {
+    border-color: rgba(51, 136, 94, 0.36);
+    background: var(--consumer-soft);
+  }
+
+  .card h3 {
+    margin: 0 0 7px;
+    font-size: 15px;
+    line-height: 1.25;
+  }
+
+  .card h3 code,
+  .store-split code {
+    font-size: 0.78em;
+  }
+
+  .card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .card ul {
+    margin: 9px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .card li {
+    position: relative;
+    margin-top: 5px;
+    padding-left: 14px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .card li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.72em;
+    width: 6px;
+    height: 1px;
+    background: currentColor;
+  }
+
+  .arrow {
+    display: grid;
+    place-items: center;
+    min-height: 112px;
+    color: var(--line-strong);
+    font-family: var(--mono);
+    font-size: 24px;
+    font-weight: 700;
+  }
+
+  .store-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    min-height: 112px;
+  }
+
+  .store-split .card {
+    min-height: 112px;
+  }
+
+  .process-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .process-list code {
+    display: inline-flex;
+    min-height: 24px;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.62);
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .storage-board {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .storage-card {
+    min-width: 0;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    overflow-wrap: break-word;
+  }
+
+  .storage-card h3 {
+    margin: 0 0 10px;
+    font-size: 19px;
+  }
+
+  .storage-card.postgres {
+    border-color: rgba(193, 122, 35, 0.45);
+  }
+
+  .storage-card.redis {
+    border-color: rgba(182, 71, 86, 0.38);
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .storage-card h4,
+  .compact-card h4 {
+    margin: 14px 0 7px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    text-transform: uppercase;
+  }
+
+  .storage-card ul,
+  .compact-card ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .storage-card li,
+  .compact-card li {
+    margin-top: 7px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .storage-card li strong,
+  .compact-card li strong {
+    color: var(--ink);
+  }
+
+  .timeline {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .stage {
+    position: relative;
+    min-height: 154px;
+    padding: 16px;
+    border-right: 1px solid var(--line);
+    background: var(--paper);
+  }
+
+  .stage:last-child {
+    border-right: 0;
+  }
+
+  .stage::after {
+    content: ">";
+    position: absolute;
+    top: 50%;
+    right: -9px;
+    z-index: 2;
+    width: 18px;
+    transform: translateY(-50%);
+    background: var(--paper);
+    color: var(--line-strong);
+    font-family: var(--mono);
+    text-align: center;
+  }
+
+  .stage:last-child::after {
+    content: none;
+  }
+
+  .stage .number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    margin-bottom: 10px;
+    border-radius: 50%;
+    background: var(--process);
+    color: white;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .stage h3 {
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+
+  .stage p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .compact-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .compact-grid.spaced {
+    margin-top: 18px;
+  }
+
+  .compact-card {
+    min-width: 0;
+    min-height: 176px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    overflow-wrap: break-word;
+  }
+
+  .compact-card h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+  }
+
+  .callout {
+    margin-top: 18px;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--process);
+    border-radius: var(--radius);
+    background: var(--paper-soft);
+    color: var(--muted);
+  }
+
+  .callout strong {
+    color: var(--ink);
+  }
+
+  .footer {
+    margin: 26px 0 6px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    text-align: center;
+  }
+
+  @media (max-width: 1100px) {
+    .hero {
+      grid-template-columns: 1fr;
+    }
+
+    .storage-board,
+    .two-col,
+    .compact-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .timeline {
+      grid-template-columns: 1fr;
+    }
+
+    .stage {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .stage::after {
+      content: "v";
+      top: auto;
+      right: 50%;
+      bottom: -13px;
+      transform: translateX(50%);
+    }
+  }
+
+  @media (max-width: 720px) {
+    .shell {
+      padding: 14px;
+    }
+
+    .hero-main,
+    .section {
+      padding: 18px;
+    }
+
+    .hero-side {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media print {
+    body {
+      background: white;
+    }
+
+    .shell {
+      max-width: none;
+      padding: 0;
+    }
+
+    .nav {
+      display: none;
+    }
+
+    .hero-main,
+    .hero-side,
+    .section {
+      box-shadow: none;
+      break-inside: avoid;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="hero">
+    <div class="hero-main">
+      <p class="eyebrow">Data pipeline and storage map</p>
+      <h1>How stock-screen moves data into Postgres and Redis.</h1>
+      <p class="lead">
+        The app has two clocks. GitHub release artifacts seed cold starts and Actions builds;
+        scheduled and bootstrap processes hydrate data into durable Postgres tables and Redis hot
+        state. User-facing processes then read from those stores: scans stay cache-only, APIs return
+        persisted data, and static/MCP/assistant workflows reuse the same published artifacts.
+      </p>
+    </div>
+    <aside class="hero-side" aria-label="Pipeline facts">
+      <div class="fact">
+        <strong>12</strong>
+        <span>Supported market codes are routed through per-market queues and locks.</span>
+      </div>
+      <div class="fact">
+        <strong>3</strong>
+        <span>Redis roles: broker, result backend, and application cache/control plane.</span>
+      </div>
+      <div class="fact">
+        <strong>1</strong>
+        <span>Postgres is the durable source for universes, scans, features, themes, and user data.</span>
+      </div>
+      <div class="fact">
+        <strong>4</strong>
+        <span>GitHub release channels seed weekly reference, daily prices, IBD groups, and CN shards.</span>
+      </div>
+    </aside>
+  </header>
+
+  <nav class="nav" aria-label="Sections">
+    <a href="#map">01 pipeline map</a>
+    <a href="#stores">02 stores</a>
+    <a href="#github-bootstrap">03 github bootstrap</a>
+    <a href="#github-workflows">04 github workflows</a>
+    <a href="#daily">05 daily process</a>
+    <a href="#consumers">06 consumers</a>
+  </nav>
+
+  <section class="section" id="map">
+    <h2>01. Producer to Store to Consumer Map</h2>
+    <p class="section-intro">
+      Each row shows the trigger, queue, process that writes or updates data, the storage touched,
+      and the processes that later read it.
+    </p>
+    <div class="legend">
+      <span class="chip source">trigger or source</span>
+      <span class="chip process">worker process</span>
+      <span class="chip postgres">Postgres write/read</span>
+      <span class="chip redis">Redis write/read</span>
+      <span class="chip consumer">consumer</span>
+      <span class="chip control">queue/control</span>
+    </div>
+
+    <div class="diagram-wrap" role="img" aria-label="Data pipeline map from triggers to storage to consumers">
+      <div class="pipeline-grid">
+        <div class="grid-head">Trigger</div>
+        <div class="grid-head">Queue</div>
+        <div class="grid-head">Update process</div>
+        <div class="grid-head"></div>
+        <div class="grid-head">Writes and updates</div>
+        <div class="grid-head"></div>
+        <div class="grid-head">Reads and consumers</div>
+
+        <div class="lane-label">
+          <div>First run bootstrap<small>Runtime setup wizard</small></div>
+        </div>
+        <div class="queue">
+          <strong>market_jobs_*</strong>
+          <span>orchestrates stages</span>
+          <strong>data_fetch_*</strong>
+          <span>fetches provider data</span>
+          <strong>GitHub releases</strong>
+          <span>seed reference and price data</span>
+        </div>
+        <div class="card process">
+          <h3><code>queue_local_runtime_bootstrap</code></h3>
+          <p>Builds a per-market chain from the bootstrap plan and imports GitHub seed bundles before live top-ups.</p>
+          <div class="process-list">
+            <code>sync_weekly_reference_from_github</code>
+            <code>sync_daily_price_bundle_from_github</code>
+            <code>refresh_*_universe</code>
+            <code>smart_refresh_cache</code>
+            <code>refresh_all_fundamentals</code>
+            <code>build_daily_snapshot</code>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="store-split">
+          <div class="card postgres">
+            <h3>Postgres</h3>
+            <ul>
+              <li><code>app_settings</code> runtime preferences</li>
+              <li><code>stock_universe</code></li>
+              <li><code>stock_prices</code></li>
+              <li><code>stock_fundamentals</code></li>
+              <li><code>provider_snapshot_*</code> runs and rows</li>
+              <li><code>ibd_industry_groups</code></li>
+              <li><code>feature_runs</code> and <code>stock_feature_daily</code></li>
+            </ul>
+          </div>
+          <div class="card redis">
+            <h3>Redis</h3>
+            <ul>
+              <li>DB0 task dispatch</li>
+              <li>DB1 task status</li>
+              <li>DB2 price/fundamental hot keys</li>
+              <li>warmup metadata and locks</li>
+            </ul>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="card consumer">
+          <h3>Startup and runtime UI</h3>
+          <p>The first screen opens once GitHub-seeded data plus any needed live top-up makes the primary market ready.</p>
+          <ul>
+            <li><code>/api/v1/app-runtime/runtime/activity</code></li>
+            <li><code>/api/v1/cache/health</code></li>
+            <li>Daily dashboard, Scan, Breadth, Groups</li>
+          </ul>
+        </div>
+
+        <div class="lane-label">
+          <div>After market close<small>Celery Beat per enabled market</small></div>
+        </div>
+        <div class="queue">
+          <strong>market_jobs_us</strong>
+          <span>or matching market</span>
+          <strong>data_fetch_us</strong>
+          <span>serialized provider calls</span>
+        </div>
+        <div class="card process">
+          <h3><code>queue_daily_market_pipeline</code></h3>
+          <p>Runs the daily market chain for the last completed trading day.</p>
+          <div class="process-list">
+            <code>sync_daily_price_bundle_from_github</code>
+            <code>smart_refresh_cache</code>
+            <code>calculate_daily_breadth_with_gapfill</code>
+            <code>calculate_market_exposure</code>
+            <code>calculate_daily_group_rankings_with_gapfill</code>
+            <code>build_daily_snapshot</code>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="store-split">
+          <div class="card postgres">
+            <h3>Postgres</h3>
+            <ul>
+              <li><code>stock_prices</code></li>
+              <li><code>market_breadth</code></li>
+              <li>market exposure rows</li>
+              <li><code>ibd_group_ranks</code></li>
+              <li><code>feature_run_pointers</code></li>
+            </ul>
+          </div>
+          <div class="card redis">
+            <h3>Redis</h3>
+            <ul>
+              <li><code>price:{market}:{symbol}:recent</code></li>
+              <li>benchmark cache</li>
+              <li>rate limiter and circuit breaker keys</li>
+              <li>market workload and data-fetch locks</li>
+            </ul>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="card consumer">
+          <h3>Published market state</h3>
+          <p>Feature-backed scans, dashboards, group rankings, breadth charts, and static export all read the published state.</p>
+          <ul>
+            <li><code>feature_store.query_run_as_scan_results</code></li>
+            <li><code>/api/v1/breadth</code>, <code>/api/v1/groups</code></li>
+            <li><code>export_static_site_data</code></li>
+          </ul>
+        </div>
+
+        <div class="lane-label">
+          <div>Weekly maintenance<small>Beat, admin task API, or manual run</small></div>
+        </div>
+        <div class="queue">
+          <strong>data_fetch_*</strong>
+          <span>external providers</span>
+          <strong>market_jobs_*</strong>
+          <span>classification and ranks</span>
+        </div>
+        <div class="card process">
+          <h3>Universe, prices, fundamentals</h3>
+          <p>Refreshes symbols, prices, fundamentals, provider snapshots, and IBD classifications.</p>
+          <div class="process-list">
+            <code>weekly_full_refresh</code>
+            <code>refresh_all_fundamentals</code>
+            <code>refresh_stock_universe</code>
+            <code>refresh_official_market_universe</code>
+            <code>sync_ibd_classification</code>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="store-split">
+          <div class="card postgres">
+            <h3>Postgres</h3>
+            <ul>
+              <li><code>stock_universe</code> lifecycle rows</li>
+              <li><code>stock_prices</code> five-year history</li>
+              <li><code>stock_fundamentals</code></li>
+              <li>classification and taxonomy rows</li>
+            </ul>
+          </div>
+          <div class="card redis">
+            <h3>Redis</h3>
+            <ul>
+              <li>price and fundamentals hot cache</li>
+              <li>FX quote cache</li>
+              <li>universe weight/rate-budget counters</li>
+              <li>provider throttle telemetry</li>
+            </ul>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="card consumer">
+          <h3>Scan readiness and stock APIs</h3>
+          <p>Freshness gates, price-history endpoints, stock detail pages, validation, and scan data preparation read this layer.</p>
+          <ul>
+            <li><code>market_data_freshness.check_symbol_freshness</code></li>
+            <li><code>/api/v1/stocks/*/history</code></li>
+            <li><code>RunBulkScanUseCase</code> cache-only chunks</li>
+          </ul>
+        </div>
+
+        <div class="lane-label">
+          <div>Theme automation<small>RSS, X, news, Reddit, LLM extraction</small></div>
+        </div>
+        <div class="queue">
+          <strong>data_fetch_shared</strong>
+          <span>market-agnostic content work</span>
+          <strong>celery</strong>
+          <span>general compute</span>
+        </div>
+        <div class="card process">
+          <h3>Content to themes</h3>
+          <p>Polls sources, ingests content, extracts theme mentions, computes metrics, and applies lifecycle policies.</p>
+          <div class="process-list">
+            <code>poll_due_sources</code>
+            <code>ingest_content</code>
+            <code>extract_themes</code>
+            <code>calculate_theme_metrics</code>
+            <code>promote_candidate_themes</code>
+            <code>apply_lifecycle_policies</code>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="store-split">
+          <div class="card postgres">
+            <h3>Postgres</h3>
+            <ul>
+              <li><code>content_sources</code></li>
+              <li><code>content_items</code></li>
+              <li><code>content_item_pipeline_state</code></li>
+              <li><code>theme_clusters</code></li>
+              <li><code>theme_metrics</code></li>
+            </ul>
+          </div>
+          <div class="card redis">
+            <h3>Redis</h3>
+            <ul>
+              <li>single-flight stale embedding lock</li>
+              <li>telemetry counters</li>
+              <li>best-effort throttling state</li>
+            </ul>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="card consumer">
+          <h3>Themes and assistant</h3>
+          <p>The Themes UI, content browser, assistant market tools, and theme lifecycle panels read persisted clusters and metrics.</p>
+          <ul>
+            <li><code>/api/v1/themes</code></li>
+            <li><code>market_copilot</code> theme tools</li>
+            <li><code>ThemeInsightsCards</code> and rankings</li>
+          </ul>
+        </div>
+
+        <div class="lane-label">
+          <div>User scan request<small>FastAPI create scan endpoint</small></div>
+        </div>
+        <div class="queue">
+          <strong>user_scans_*</strong>
+          <span>manual scans</span>
+          <strong>celery</strong>
+          <span>post-scan finalization</span>
+        </div>
+        <div class="card process">
+          <h3><code>CreateScanUseCase</code> and <code>run_bulk_scan</code></h3>
+          <p>Creates the scan, checks freshness, uses feature-store shortcuts when possible, otherwise runs chunked cache-only scanning.</p>
+          <div class="process-list">
+            <code>find_latest_published_exact</code>
+            <code>compile_custom_criteria</code>
+            <code>prepare_data_bulk</code>
+            <code>finalize_scan_artifacts</code>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="store-split">
+          <div class="card postgres">
+            <h3>Postgres</h3>
+            <ul>
+              <li>reads <code>feature_runs</code></li>
+              <li>reads <code>stock_feature_daily</code></li>
+              <li>writes <code>scans</code></li>
+              <li>writes <code>scan_results</code></li>
+              <li>writes peer cache rows</li>
+            </ul>
+          </div>
+          <div class="card redis">
+            <h3>Redis</h3>
+            <ul>
+              <li>reads price/fundamental cache paths</li>
+              <li>reads benchmark cache</li>
+              <li>updates Celery task state</li>
+              <li>uses market workload locks</li>
+            </ul>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="card consumer">
+          <h3>Scan result surfaces</h3>
+          <p>Results table, exports, setup details, peers, stock explain, chart warmup, and UI snapshots read the scan output.</p>
+          <ul>
+            <li><code>/api/v1/scans/{id}/results</code></li>
+            <li><code>/api/v1/stocks/{symbol}/peers</code></li>
+            <li><code>safe_publish_scan_bootstrap</code></li>
+          </ul>
+        </div>
+
+        <div class="lane-label">
+          <div>Read-only publication<small>Static export, MCP, dashboard snapshots</small></div>
+        </div>
+        <div class="queue">
+          <strong>celery</strong>
+          <span>static export</span>
+          <strong>FastAPI</strong>
+          <span>MCP and UI routes</span>
+        </div>
+        <div class="card process">
+          <h3>Publish and inspect</h3>
+          <p>Builds static JSON bundles, serves MCP tools, and returns UI snapshots without changing source-of-truth tables.</p>
+          <div class="process-list">
+            <code>export_static_site_data</code>
+            <code>StaticSiteExportService</code>
+            <code>market_copilot</code>
+            <code>ui_snapshot_service</code>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="store-split">
+          <div class="card postgres">
+            <h3>Postgres</h3>
+            <ul>
+              <li>reads published feature runs</li>
+              <li>reads breadth, groups, themes, watchlists</li>
+              <li>reads latest scans and stock universe</li>
+            </ul>
+          </div>
+          <div class="card redis">
+            <h3>Redis</h3>
+            <ul>
+              <li>reads cached chart data</li>
+              <li>reads cached fundamentals where available</li>
+              <li>reads live telemetry gauges</li>
+            </ul>
+          </div>
+        </div>
+        <div class="arrow">></div>
+        <div class="card consumer">
+          <h3>External read surfaces</h3>
+          <p>Nginx serves static bundles, MCP gives assistant tools cited facts, and operators inspect live task/cache state.</p>
+          <ul>
+            <li><code>/static-data/*</code></li>
+            <li><code>/mcp</code> market copilot tools</li>
+            <li>Operations, Cache, Telemetry pages</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="stores">
+    <h2>02. What Lives in Postgres vs Redis</h2>
+    <p class="section-intro">
+      The shortest rule: Postgres owns durable truth; Redis owns fast coordination,
+      Celery transport, recent cache payloads, and live operational gauges.
+    </p>
+    <div class="storage-board">
+      <article class="storage-card postgres">
+        <span class="mini-chip postgres">Postgres durable store</span>
+        <h3>Data that must survive restarts and power the UI</h3>
+        <div class="two-col">
+          <div>
+            <h4>Written by</h4>
+            <ul>
+              <li><strong>Universe tasks:</strong> <code>refresh_stock_universe</code>, <code>refresh_official_market_universe</code></li>
+              <li><strong>Cache services:</strong> <code>PriceCacheService</code>, <code>FundamentalsCacheService</code></li>
+              <li><strong>Market jobs:</strong> breadth, exposure, group ranking, feature snapshot tasks</li>
+              <li><strong>User work:</strong> scan creation/results, watchlists, themes, conversations, presets</li>
+              <li><strong>Theme jobs:</strong> content ingestion, extraction, metrics, lifecycle policies</li>
+            </ul>
+          </div>
+          <div>
+            <h4>Read by</h4>
+            <ul>
+              <li><strong>FastAPI routes:</strong> scans, stocks, breadth, groups, themes, watchlists, config</li>
+              <li><strong>User scan workers:</strong> feature-run lookup, compiled criteria path, resume checkpoints</li>
+              <li><strong>MCP market copilot:</strong> cited feature, breadth, group, theme, and watchlist facts</li>
+              <li><strong>Static export:</strong> published runs and market artifacts</li>
+              <li><strong>Governance and validation:</strong> data-quality checks</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="storage-card redis">
+        <span class="mini-chip redis">Redis hot state</span>
+        <h3>Data that makes workers fast, coordinated, and observable</h3>
+        <div class="two-col">
+          <div>
+            <h4>Written by</h4>
+            <ul>
+              <li><strong>Celery clients:</strong> API routes and Beat enqueue task messages into DB0</li>
+              <li><strong>Celery workers:</strong> task results and progress into DB1</li>
+              <li><strong>Cache services:</strong> price, fundamentals, benchmark, FX, warmup metadata in DB2</li>
+              <li><strong>Control services:</strong> data-fetch locks, market workload locks, rate limiter, circuit breaker</li>
+              <li><strong>Telemetry:</strong> hot gauges and counters for operations pages and alerts</li>
+            </ul>
+          </div>
+          <div>
+            <h4>Read by</h4>
+            <ul>
+              <li><strong>Workers:</strong> DB0 queues decide what process runs next</li>
+              <li><strong>Operations APIs:</strong> task/result status and queue inspection</li>
+              <li><strong>Scan workers:</strong> cached price/fundamental/benchmark payloads</li>
+              <li><strong>Cache health and bootstrap:</strong> warmup coverage and heartbeat checks</li>
+              <li><strong>Provider guardrails:</strong> throttling budgets, locks, and failure counters</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="github-bootstrap">
+    <h2>03. GitHub Data Used During Bootstrap</h2>
+    <p class="section-intro">
+      Runtime bootstrap does not start from an empty database when GitHub data mode is available.
+      The core path imports weekly reference data and daily prices from versioned release assets,
+      validates manifest schema and sha256, then uses live providers only to fill gaps or top up the
+      current session. When those release assets are disabled or unavailable, the same bootstrap
+      stages fall back to live provider and local seed sources, then write the results into the same
+      Postgres and Redis stores. IBD classifications and CN shards support related GitHub build/bootstrap paths.
+    </p>
+    <div class="compact-grid">
+      <article class="compact-card">
+        <span class="mini-chip source">weekly-reference-data</span>
+        <h3>Universe plus fundamentals seed</h3>
+        <ul>
+          <li><strong>Assets:</strong> <code>weekly-reference-latest-{market}.json</code> and a gzipped bundle.</li>
+          <li><strong>Contains:</strong> active <code>stock_universe</code> rows, market metadata, and provider snapshot rows.</li>
+          <li><strong>Imported into:</strong> <code>stock_universe</code>, <code>provider_snapshot_*</code>, <code>stock_fundamentals</code>, and optional Redis fundamentals cache.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip source">daily-price-data</span>
+        <h3>Price-history baseline</h3>
+        <ul>
+          <li><strong>Assets:</strong> <code>daily-price-latest-{market}.json</code> and <code>daily-price-{market}-{date}.json.gz</code>.</li>
+          <li><strong>Contains:</strong> two years of OHLCV rows exported from <code>stock_prices</code> for active symbols.</li>
+          <li><strong>Imported into:</strong> <code>stock_prices</code> plus <code>app_settings</code> sync metadata under <code>github_sync.daily_prices.*</code>.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip source">ibd-classification-data</span>
+        <h3>Published group classifications</h3>
+        <ul>
+          <li><strong>Assets:</strong> <code>ibd-classification-latest-{market}.json</code> and a gzipped classification bundle.</li>
+          <li><strong>Contains:</strong> symbol, market, IBD industry group, source, confidence, method, and model id.</li>
+          <li><strong>Imported into:</strong> <code>ibd_industry_groups</code> by static-site and scheduled sync paths, preserving CSV/manual rows.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip source">cn-daily-price-shards</span>
+        <h3>CN Actions bootstrap data</h3>
+        <ul>
+          <li><strong>Assets:</strong> CN shard plan files, shard bundles, and shard manifests for resumable bootstraps.</li>
+          <li><strong>Contains:</strong> pinned CN weekly reference identity plus partial daily-price checkpoints.</li>
+          <li><strong>Imported into:</strong> shard jobs first, then a final CN bundle published back to <code>daily-price-data</code>.</li>
+        </ul>
+      </article>
+    </div>
+
+    <div class="timeline" aria-label="Bootstrap GitHub seed flow">
+      <div class="stage">
+        <span class="number">1</span>
+        <h3>Reference sync</h3>
+        <p><code>refresh_*_universe</code> calls <code>sync_weekly_reference_from_github</code> for the market manifest and bundle.</p>
+      </div>
+      <div class="stage">
+        <span class="number">2</span>
+        <h3>Universe import</h3>
+        <p>The weekly bundle replaces active market universe rows and records the published provider snapshot run.</p>
+      </div>
+      <div class="stage">
+        <span class="number">3</span>
+        <h3>Price seed</h3>
+        <p><code>smart_refresh_cache</code> asks the daily-price sync path for a GitHub baseline before fetching live deltas.</p>
+      </div>
+      <div class="stage">
+        <span class="number">4</span>
+        <h3>Live top-up</h3>
+        <p>If the GitHub bundle is stale or incomplete, price refresh fetches only the missing or current-session symbols.</p>
+      </div>
+      <div class="stage">
+        <span class="number">5</span>
+        <h3>Fundamentals hydrate</h3>
+        <p><code>refresh_all_fundamentals</code> can hydrate from the weekly provider snapshot instead of refetching every symbol.</p>
+      </div>
+      <div class="stage">
+        <span class="number">6</span>
+        <h3>Snapshot publish</h3>
+        <p>Breadth, exposure, groups, and <code>build_daily_snapshot</code> consume the GitHub-seeded stores and publish read paths.</p>
+      </div>
+    </div>
+
+    <div class="compact-grid spaced">
+      <article class="compact-card">
+        <span class="mini-chip control">GitHub availability</span>
+        <h3>Empty token is not off</h3>
+        <ul>
+          <li><strong>Default mode:</strong> <code>github_first</code> still tries the public GitHub API.</li>
+          <li><strong>No token:</strong> requests are unauthenticated, so public releases can still download.</li>
+          <li><strong>Disabled mode:</strong> <code>MARKET_DATA_SOURCE_MODE=live_only</code> skips release downloads.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip source">live universe</span>
+        <h3>Where symbols come from</h3>
+        <ul>
+          <li><strong>US:</strong> Finviz universe ingestion populates <code>stock_universe</code>.</li>
+          <li><strong>Non-US:</strong> official exchange adapters fetch HKEX, NSE/BSE, JPX, KRX, TW, CN, TMX, Deutsche Boerse, SGX, ASX, and Bursa sources.</li>
+          <li><strong>Fallback seeds:</strong> some markets use bundled CSV seeds when live official endpoints are unavailable.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip source">live prices</span>
+        <h3>Where OHLCV comes from</h3>
+        <ul>
+          <li><strong>Plan:</strong> if the daily GitHub seed is missing, <code>smart_refresh_cache</code> builds a live top-up plan.</li>
+          <li><strong>Stale seed:</strong> an older daily bundle can still seed history, then live refresh fills current gaps.</li>
+          <li><strong>Most markets:</strong> yfinance batches provide daily price history.</li>
+          <li><strong>Special routes:</strong> Korea can use KRX first; China can use AKShare and Baostock before yfinance fallback.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip source">live fundamentals</span>
+        <h3>Where fundamentals come from</h3>
+        <ul>
+          <li><strong>US:</strong> Finviz, then yfinance.</li>
+          <li><strong>KR:</strong> KRX and OpenDART, then yfinance.</li>
+          <li><strong>CN:</strong> AKShare quotes, then yfinance, then Sina/Baostock statements for what is still missing. Beijing stocks skip yfinance.</li>
+          <li><strong>Other markets:</strong> yfinance-backed fundamentals; US IBD groups still start from <code>data/IBD_industry_group.csv</code>.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip source">data/*.csv</span>
+        <h3>Static repo CSV seeds</h3>
+        <ul>
+          <li><strong>IBD:</strong> <code>data/IBD_industry_group.csv</code> is the authoritative US group seed and is loaded before GitHub classifications.</li>
+          <li><strong>Taxonomy:</strong> <code>hk-deep.csv</code>, <code>india-deep.csv</code>, <code>kabutan_themes_en.csv</code>, <code>korea-deep.csv</code>, <code>taiwan-deep.csv</code>, and <code>china-deep.csv</code> enrich sectors, industries, and themes.</li>
+          <li><strong>Universe fallback:</strong> <code>de_dax40_constituents.csv</code>, <code>sg_sgx_constituents.csv</code>, <code>my_klse_constituents.csv</code>, and <code>au_asx_listed_companies.csv</code> backstop official live sources.</li>
+        </ul>
+      </article>
+    </div>
+
+    <div class="callout">
+      <strong>Bootstrap source of truth:</strong>
+      GitHub is a distribution layer for durable seed data, not a separate runtime database.
+      If GitHub succeeds, imports populate the stores quickly. If GitHub returns <code>live_only</code>,
+      <code>missing_manifest</code>, <code>network_error</code>, <code>stale</code>, or another non-success status,
+      the task falls back to live/local data sources and writes the refreshed data through Postgres and Redis.
+    </div>
+  </section>
+
+  <section class="section" id="github-workflows">
+    <h2>04. Daily and Weekly GitHub Workflows</h2>
+    <p class="section-intro">
+      GitHub Actions produce the release assets that bootstrap and static-site builds reuse.
+      The daily workflow keeps prices and static market JSON current; the weekly workflows refresh
+      reference data and classifications.
+    </p>
+    <div class="compact-grid">
+      <article class="compact-card">
+        <span class="mini-chip process">daily static-site.yml</span>
+        <h3>Daily price and static export</h3>
+        <ul>
+          <li><strong>Schedule:</strong> Asia markets at 10:30 UTC Monday-Friday; US group at 4:10pm New York time Monday-Saturday.</li>
+          <li><strong>Data sources:</strong> <code>weekly-reference-data</code>, repo CSV seed, <code>ibd-classification-data</code>, previous <code>daily-price-data</code>, and live price providers.</li>
+          <li><strong>Outputs:</strong> per-market static artifacts and refreshed <code>daily-price-data</code> bundle assets.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip process">weekly-reference-data.yml</span>
+        <h3>Weekly reference bundle</h3>
+        <ul>
+          <li><strong>Schedule:</strong> Saturday at 8:10am New York time, or manual per-market dispatch.</li>
+          <li><strong>Data sources:</strong> prior weekly bundle seed, market universe adapters/endpoints, and provider/fundamental routes.</li>
+          <li><strong>Outputs:</strong> <code>weekly-reference-data</code> manifests and bundles for all supported markets.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip process">ibd-classification.yml</span>
+        <h3>Weekly classification bundle</h3>
+        <ul>
+          <li><strong>Schedule:</strong> after successful Weekly Reference Data, with Saturday 11:10am New York fallback.</li>
+          <li><strong>Data sources:</strong> weekly reference universe, <code>data/IBD_industry_group.csv</code>, US crosswalk, previous IBD bundle, embeddings, and optional LLM tiebreaker.</li>
+          <li><strong>Outputs:</strong> <code>ibd-classification-data</code> bundles and health reports.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip process">cn-daily-price-bootstrap.yml</span>
+        <h3>CN shard bootstrap support</h3>
+        <ul>
+          <li><strong>Schedule:</strong> manual dispatch when CN needs resumable large-universe price bootstrapping.</li>
+          <li><strong>Data sources:</strong> pinned CN weekly reference, previous CN daily price bundle, shard checkpoints, and live CN price refresh.</li>
+          <li><strong>Outputs:</strong> <code>cn-daily-price-shards</code> checkpoints and a final CN asset in <code>daily-price-data</code>.</li>
+        </ul>
+      </article>
+    </div>
+    <div class="callout">
+      <strong>Daily build order:</strong>
+      import weekly reference, load the curated IBD CSV, add GitHub IBD classifications,
+      seed the previous daily price bundle, refresh price deltas, export static JSON, then
+      publish the next daily-price bundle.
+    </div>
+  </section>
+
+  <section class="section" id="daily">
+    <h2>05. Daily Market Pipeline</h2>
+    <p class="section-intro">
+      <code>queue_daily_market_pipeline</code> is the clearest example of the flow:
+      one market-local chain refreshes raw data, computes market artifacts, publishes
+      a feature snapshot, and leaves the app reading from stores instead of live providers.
+    </p>
+    <div class="timeline" aria-label="Daily market pipeline timeline">
+      <div class="stage">
+        <span class="number">1</span>
+        <h3>Price refresh</h3>
+        <p><code>smart_refresh_cache</code> runs on <code>data_fetch_{market}</code>, fetches deltas, updates <code>stock_prices</code>, and warms Redis price keys.</p>
+      </div>
+      <div class="stage">
+        <span class="number">2</span>
+        <h3>Freshness guard</h3>
+        <p><code>guard_price_refresh</code> fails the chain if refresh quality drops below the minimum success threshold.</p>
+      </div>
+      <div class="stage">
+        <span class="number">3</span>
+        <h3>Breadth and exposure</h3>
+        <p>Breadth reads cached prices, writes <code>market_breadth</code>, then exposure blends breadth with benchmark data.</p>
+      </div>
+      <div class="stage">
+        <span class="number">4</span>
+        <h3>Group rankings</h3>
+        <p>IBD group jobs compute relative strength rankings and persist group history for the Groups page and MCP tools.</p>
+      </div>
+      <div class="stage">
+        <span class="number">5</span>
+        <h3>Feature snapshot</h3>
+        <p><code>build_daily_snapshot</code> writes <code>feature_runs</code>, <code>stock_feature_daily</code>, and a market pointer.</p>
+      </div>
+      <div class="stage">
+        <span class="number">6</span>
+        <h3>Read paths unlock</h3>
+        <p>Scan creation can use the published run; dashboard, breadth, groups, static export, and assistant tools read the new state.</p>
+      </div>
+    </div>
+    <div class="callout">
+      <strong>Manual scans are cache-only.</strong>
+      <code>CreateScanUseCase</code> checks stale market data before dispatch. If no exact or compiled feature-store path can serve the request,
+      <code>run_bulk_scan</code> processes chunks with <code>batch_only_prices=True</code> and <code>batch_only_fundamentals=True</code> so it does not hit upstream APIs mid-request.
+    </div>
+  </section>
+
+  <section class="section" id="consumers">
+    <h2>06. Processes That Get Data From the Stores</h2>
+    <p class="section-intro">
+      These are the major reader groups. Some also write their own derived rows,
+      but they depend on Postgres and Redis being populated first.
+    </p>
+    <div class="compact-grid">
+      <article class="compact-card">
+        <span class="mini-chip consumer">FastAPI and React</span>
+        <h3>Live app pages</h3>
+        <ul>
+          <li><strong>Scan:</strong> reads <code>scans</code>, <code>scan_results</code>, or feature-store-backed result pages.</li>
+          <li><strong>Stocks:</strong> reads cached price history and fundamentals, with Postgres fallback where designed.</li>
+          <li><strong>Breadth/Groups/Themes:</strong> read their durable tables and UI snapshots.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip consumer">Celery user scans</span>
+        <h3>On-demand computation</h3>
+        <ul>
+          <li><strong>Exact match:</strong> reads a published <code>feature_run</code>.</li>
+          <li><strong>Compile path:</strong> queries <code>stock_feature_daily</code> with compiled filters.</li>
+          <li><strong>Async path:</strong> reads cache-only price/fundamental data and writes <code>scan_results</code>.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip consumer">Operations</span>
+        <h3>Control and monitoring</h3>
+        <ul>
+          <li><strong>Task APIs:</strong> inspect Redis broker/result state and task registry metadata.</li>
+          <li><strong>Cache APIs:</strong> inspect Redis health, warmup heartbeat, and Postgres cache coverage.</li>
+          <li><strong>Telemetry:</strong> combines Redis hot gauges with Postgres event history.</li>
+        </ul>
+      </article>
+      <article class="compact-card">
+        <span class="mini-chip consumer">Publishing and agents</span>
+        <h3>Static and MCP surfaces</h3>
+        <ul>
+          <li><strong>Static export:</strong> reads published market artifacts and cached chart/fundamental data into JSON bundles.</li>
+          <li><strong>MCP market copilot:</strong> reads Postgres facts with citations.</li>
+          <li><strong>Assistant gateway:</strong> persists conversations and calls the market tools.</li>
+        </ul>
+      </article>
+    </div>
+    <div class="callout">
+      <strong>Mental model:</strong> scheduled/background processes pay the cost of slow provider calls and durable writes.
+      User-facing reads then stay fast: Postgres for truth, Redis for hot payloads and coordination, static bundles for read-mostly pages.
+    </div>
+  </section>
+
+  <p class="footer">Updated diagram: <code>docs/data-pipeline.html</code></p>
+</div>
+</body>
+</html>

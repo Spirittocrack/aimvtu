@@ -1,0 +1,844 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Container,
+  Typography,
+  Box,
+  Alert,
+  CircularProgress,
+  Paper,
+  Grid,
+  Card,
+  CardContent,
+  Chip,
+  Tab,
+  Tabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  IconButton,
+  Button,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+} from '@mui/material';
+import TrendingUpIcon from '@mui/icons-material/TrendingUp';
+import TrendingDownIcon from '@mui/icons-material/TrendingDown';
+import CloseIcon from '@mui/icons-material/Close';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import {
+  getGroupMatrix,
+  getCurrentRankings,
+  getRankMovers,
+  getGroupDetail,
+  getRRGBundle,
+  triggerCalculation,
+  getCalculationStatus,
+} from '../api/groups';
+import GroupViewTabs from '../features/groups/GroupViewTabs';
+import { DEFAULT_MATRIX_PREFERENCES } from '../features/groups/matrix/groupMatrixModel';
+import { useRRGScopeSelection } from '../components/Charts/useRRGScopeSelection';
+import { useRuntime } from '../contexts/RuntimeContext';
+import { useMarketForCapability } from '../contexts/MarketContext';
+import {
+  GROUP_RANKING_MARKET_FALLBACKS,
+  groupsBootstrapQuery as groupsBootstrapQueryOptions,
+} from '../pageBootstrapQueries';
+import PriceSparkline from '../components/Scan/PriceSparkline';
+import RSSparkline from '../components/Scan/RSSparkline';
+import { rrgScopesForMarket } from '../utils/rrgScopes';
+import LiveGroupRankingsTable from '../features/groups/LiveGroupRankingsTable';
+import { getLiveGroupRankingSortValue } from '../features/groups/groupRankingFields';
+import { sortGroupRankings } from '../features/groups/groupRankingSort';
+import { PageSkeleton, TableSkeleton } from '../components/common/LoadingSkeletons';
+
+const GroupMatrixPanel = lazy(() => import('../features/groups/matrix/GroupMatrixPanel'));
+// Charts load on demand so recharts and lightweight-charts (price-charts-vendor)
+// stay out of this page's chunk.
+const RRGChart = lazy(() => import('../components/Charts/RRGChart'));
+const GroupChartsGrid = lazy(() => import('../components/Charts/GroupChartsGrid'));
+const GroupRankHistoryChart = lazy(() => import('../features/groups/GroupRankHistoryChart'));
+const CHART_FALLBACK = (
+  <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+    <CircularProgress />
+  </Box>
+);
+
+const EMPTY_AS_OF_ARGS = [];
+const REASON_HINTS = {
+  missing_ibd_mappings: 'Load IBD industry group mappings into the database first.',
+  no_groups_ranked: 'Run a price-data backfill so stocks have at least 252 days of history.',
+  invalid_date: 'Provide a valid YYYY-MM-DD date.',
+};
+
+// Helper to format rank change with color
+const RankChangeCell = ({ value }) => {
+  if (value === null || value === undefined) {
+    return <Box sx={{ color: 'text.secondary', fontFamily: 'monospace' }}>-</Box>;
+  }
+
+  const color = value > 0 ? 'success.main' : value < 0 ? 'error.main' : 'text.secondary';
+  const prefix = value > 0 ? '+' : '';
+
+  return (
+    <Box display="flex" alignItems="center" justifyContent="flex-end" sx={{ fontFamily: 'monospace' }}>
+      {value > 0 && <TrendingUpIcon sx={{ fontSize: 12, mr: 0.25, color }} />}
+      {value < 0 && <TrendingDownIcon sx={{ fontSize: 12, mr: 0.25, color }} />}
+      <Box component="span" sx={{ color, fontWeight: value !== 0 ? 600 : 400, fontSize: '11px' }}>
+        {prefix}{value}
+      </Box>
+    </Box>
+  );
+};
+
+// Movers card component
+const MoversCard = ({ title, groups, isGainers, period }) => {
+  const color = isGainers ? 'success' : 'error';
+  const Icon = isGainers ? TrendingUpIcon : TrendingDownIcon;
+
+  return (
+    <Card variant="outlined">
+      <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+        <Box display="flex" alignItems="center" mb={1}>
+          <Icon sx={{ color: `${color}.main`, mr: 0.5, fontSize: 18 }} />
+          <Box sx={{ fontWeight: 600, fontSize: '12px' }}>
+            {title}
+          </Box>
+        </Box>
+        {groups && groups.length > 0 ? (
+          <Box>
+            {groups.slice(0, 5).map((group, index) => {
+              const changeKey = period ? `rank_change_${period}` : null;
+              const change = changeKey ? group[changeKey] : null;
+
+              return (
+                <Box
+                  key={group.industry_group}
+                  display="flex"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  py={0.25}
+                  borderBottom={index < 4 ? 1 : 0}
+                  borderColor="divider"
+                >
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Box sx={{ fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 160 }}>
+                      #{group.rank} {group.industry_group}
+                    </Box>
+                    <Box sx={{ fontSize: '10px', color: 'text.secondary' }}>
+                      RS: {group.avg_rs_rating?.toFixed(1)}
+                    </Box>
+                  </Box>
+                      <RankChangeCell value={change} />
+                    </Box>
+                  );
+                })}
+          </Box>
+        ) : (
+          <Box sx={{ fontSize: '11px', color: 'text.secondary' }}>
+            No data available
+          </Box>
+        )}
+      </CardContent>
+    </Card>
+  );
+};
+
+// Group Detail Modal
+const GroupDetailModal = ({ group, market, open, onClose }) => {
+  const [activeTab, setActiveTab] = useState('overview');
+
+  useEffect(() => {
+    if (!open) setActiveTab('overview');
+  }, [open]);
+
+  const { data: detail, isLoading } = useQuery({
+    queryKey: ['groupDetail', market, group],
+    queryFn: () => getGroupDetail(group, 365, market),
+    enabled: !!group && open,
+  });
+
+  const chartSymbols = useMemo(
+    () => (detail?.stocks || []).map((s) => s.symbol).filter(Boolean),
+    [detail?.stocks],
+  );
+
+  // Prepare chart data (reverse to show oldest first)
+  const chartData = detail?.history
+    ? [...detail.history].reverse().map(item => {
+        const d = new Date(item.date);
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return {
+          date: item.date,
+          rank: item.rank,
+          displayDate: `${months[d.getMonth()]} '${String(d.getFullYear()).slice(2)}`, // "Jan '25" format
+        };
+      })
+    : [];
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
+      <DialogTitle>
+        <Box display="flex" justifyContent="space-between" alignItems="center">
+          <Typography variant="h6">{group}</Typography>
+          <IconButton onClick={onClose} size="small">
+            <CloseIcon />
+          </IconButton>
+        </Box>
+      </DialogTitle>
+      <DialogContent>
+        {isLoading ? (
+          <TableSkeleton label="Loading group detail" rows={6} columns={5} title={false} />
+        ) : detail ? (
+          <Box>
+            <Tabs
+              value={activeTab}
+              onChange={(_, v) => setActiveTab(v)}
+              sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+            >
+              <Tab value="overview" label="Overview" />
+              <Tab value="charts" label={`Charts${chartSymbols.length ? ` (${chartSymbols.length})` : ''}`} />
+            </Tabs>
+            {activeTab === 'charts' && (
+              <Suspense fallback={CHART_FALLBACK}>
+                <GroupChartsGrid symbols={chartSymbols} period="6mo" height={200} />
+              </Suspense>
+            )}
+            {activeTab === 'overview' && (
+            <Box>
+            {/* Current Stats */}
+            <Grid container spacing={2} mb={3}>
+              <Grid item xs={3}>
+                <Box textAlign="center">
+                  <Typography variant="h4">{detail.current_rank}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Current Rank
+                  </Typography>
+                </Box>
+              </Grid>
+              <Grid item xs={3}>
+                <Box textAlign="center">
+                  <Typography variant="h4">{detail.current_avg_rs?.toFixed(1)}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Avg RS Rating
+                  </Typography>
+                </Box>
+              </Grid>
+              <Grid item xs={3}>
+                <Box textAlign="center">
+                  <Typography variant="h4">{detail.num_stocks}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Stocks
+                  </Typography>
+                </Box>
+              </Grid>
+              <Grid item xs={3}>
+                <Box textAlign="center">
+                  <Typography variant="body1">{detail.top_symbol || '-'}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Top Stock (RS: {detail.top_rs_rating?.toFixed(1) || '-'})
+                  </Typography>
+                </Box>
+              </Grid>
+            </Grid>
+
+            {/* Rank History Chart */}
+            {chartData.length > 0 && (
+              <Box mb={3}>
+                <Typography variant="subtitle2" gutterBottom>
+                  Rank History (1 Year)
+                </Typography>
+                <Box sx={{ width: '100%', height: 220, bgcolor: 'background.paper', borderRadius: 1, p: 1 }}>
+                  <Suspense fallback={CHART_FALLBACK}>
+                    <GroupRankHistoryChart data={chartData} />
+                  </Suspense>
+                </Box>
+              </Box>
+            )}
+
+            {/* Rank Changes */}
+            <Typography variant="subtitle2" gutterBottom>
+              Rank Changes
+            </Typography>
+            <Grid container spacing={2} mb={3}>
+              {[
+                { label: '1 Week', key: 'rank_change_1w' },
+                { label: '1 Month', key: 'rank_change_1m' },
+                { label: '3 Months', key: 'rank_change_3m' },
+                { label: '6 Months', key: 'rank_change_6m' },
+              ].map(({ label, key }) => (
+                <Grid item xs={3} key={key}>
+                  <Box textAlign="center" p={1} bgcolor="action.hover" borderRadius={1}>
+                    <RankChangeCell value={detail[key]} />
+                    <Typography variant="caption" color="text.secondary">
+                      {label}
+                    </Typography>
+                  </Box>
+                </Grid>
+              ))}
+            </Grid>
+
+            {/* Constituent Stocks Table */}
+            {detail.stocks && detail.stocks.length > 0 && (
+              <Box mb={2}>
+                <Box sx={{ fontSize: '12px', fontWeight: 600, mb: 0.5 }}>
+                  Constituent Stocks ({detail.stocks.length})
+                </Box>
+                <TableContainer sx={{ maxHeight: 300 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Sym</TableCell>
+                        <TableCell align="center" sx={{ p: '2px' }}>Price 30d</TableCell>
+                        <TableCell align="center" sx={{ p: '2px' }}>RS 30d</TableCell>
+                        <TableCell align="right">Price</TableCell>
+                        <TableCell align="right">RS</TableCell>
+                        <TableCell align="right">1M</TableCell>
+                        <TableCell align="right">3M</TableCell>
+                        <TableCell align="right">EPS Q</TableCell>
+                        <TableCell align="right">EPS Y</TableCell>
+                        <TableCell align="right">Sls Q</TableCell>
+                        <TableCell align="right">Sls Y</TableCell>
+                        <TableCell align="right">Stg</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {detail.stocks.map((stock) => (
+                        <TableRow key={stock.symbol} hover>
+                          <TableCell sx={{ fontWeight: 600 }}>
+                            {stock.symbol}
+                          </TableCell>
+                          <TableCell align="center" sx={{ p: '2px' }}>
+                            <PriceSparkline
+                              data={stock.price_sparkline_data}
+                              trend={stock.price_trend}
+                              change1d={stock.price_change_1d}
+                              width={80}
+                              height={22}
+                              showChange={false}
+                            />
+                          </TableCell>
+                          <TableCell align="center" sx={{ p: '2px' }}>
+                            <RSSparkline
+                              data={stock.rs_sparkline_data}
+                              trend={stock.rs_trend}
+                              width={60}
+                              height={20}
+                            />
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontFamily: 'monospace' }}>
+                            {stock.price?.toFixed(2) || '-'}
+                          </TableCell>
+                          <TableCell align="right" sx={{
+                            fontFamily: 'monospace',
+                            fontWeight: 600,
+                            color: stock.rs_rating >= 80 ? 'success.main' : stock.rs_rating <= 30 ? 'error.main' : 'text.primary'
+                          }}>
+                            {stock.rs_rating?.toFixed(0) || '-'}
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontFamily: 'monospace' }}>
+                            {stock.rs_rating_1m?.toFixed(0) || '-'}
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontFamily: 'monospace' }}>
+                            {stock.rs_rating_3m?.toFixed(0) || '-'}
+                          </TableCell>
+                          <TableCell align="right" sx={{
+                            fontFamily: 'monospace',
+                            color: stock.eps_growth_qq > 0 ? 'success.main' : stock.eps_growth_qq < 0 ? 'error.main' : 'text.secondary'
+                          }}>
+                            {stock.eps_growth_qq != null ? `${stock.eps_growth_qq > 0 ? '+' : ''}${stock.eps_growth_qq.toFixed(0)}%` : '-'}
+                          </TableCell>
+                          <TableCell align="right" sx={{
+                            fontFamily: 'monospace',
+                            color: stock.eps_growth_yy > 0 ? 'success.main' : stock.eps_growth_yy < 0 ? 'error.main' : 'text.secondary'
+                          }}>
+                            {stock.eps_growth_yy != null ? `${stock.eps_growth_yy > 0 ? '+' : ''}${stock.eps_growth_yy.toFixed(0)}%` : '-'}
+                          </TableCell>
+                          <TableCell align="right" sx={{
+                            fontFamily: 'monospace',
+                            color: stock.sales_growth_qq > 0 ? 'success.main' : stock.sales_growth_qq < 0 ? 'error.main' : 'text.secondary'
+                          }}>
+                            {stock.sales_growth_qq != null ? `${stock.sales_growth_qq > 0 ? '+' : ''}${stock.sales_growth_qq.toFixed(0)}%` : '-'}
+                          </TableCell>
+                          <TableCell align="right" sx={{
+                            fontFamily: 'monospace',
+                            color: stock.sales_growth_yy > 0 ? 'success.main' : stock.sales_growth_yy < 0 ? 'error.main' : 'text.secondary'
+                          }}>
+                            {stock.sales_growth_yy != null ? `${stock.sales_growth_yy > 0 ? '+' : ''}${stock.sales_growth_yy.toFixed(0)}%` : '-'}
+                          </TableCell>
+                          <TableCell align="center">
+                            <Box
+                              component="span"
+                              sx={{
+                                backgroundColor: stock.stage === 2 ? 'success.main' : 'grey.400',
+                                color: stock.stage === 2 ? 'success.contrastText' : 'grey.900',
+                                padding: '1px 4px',
+                                borderRadius: '2px',
+                                fontSize: '10px',
+                                fontWeight: 500,
+                              }}
+                            >
+                              S{stock.stage || '-'}
+                            </Box>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Box>
+            )}
+
+            {/* History Table */}
+            {detail.history && detail.history.length > 0 && (
+              <>
+                <Box sx={{ fontSize: '12px', fontWeight: 600, mb: 0.5 }}>
+                  Rank History
+                </Box>
+                <TableContainer sx={{ maxHeight: 180 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Date</TableCell>
+                        <TableCell align="right">Rank</TableCell>
+                        <TableCell align="right">Avg RS</TableCell>
+                        <TableCell align="right">Stocks</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {detail.history.slice(0, 20).map((row) => (
+                        <TableRow key={row.date} hover>
+                          <TableCell sx={{ fontFamily: 'monospace' }}>{row.date}</TableCell>
+                          <TableCell align="right" sx={{ fontFamily: 'monospace' }}>{row.rank}</TableCell>
+                          <TableCell align="right" sx={{ fontFamily: 'monospace' }}>{row.avg_rs_rating?.toFixed(1)}</TableCell>
+                          <TableCell align="right" sx={{ fontFamily: 'monospace' }}>{row.num_stocks || '-'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </>
+            )}
+            </Box>
+            )}
+          </Box>
+        ) : (
+          <Typography color="text.secondary">No data available</Typography>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+function GroupRankingsPage() {
+  const {
+    features,
+    runtimeReady,
+    marketCatalog,
+  } = useRuntime();
+  const queryClient = useQueryClient();
+  const [selectedPeriod, setSelectedPeriod] = useState('1w');
+  const { market: selectedMarket } = useMarketForCapability(
+    'group_rankings',
+    GROUP_RANKING_MARKET_FALLBACKS,
+  );
+  const [selectedGroup, setSelectedGroup] = useState(null);
+  const [view, setView] = useState('table');
+  const [matrixPreferences, setMatrixPreferences] = useState(DEFAULT_MATRIX_PREFERENCES);
+  const matrixQuery = useQuery({
+    queryKey: ['groupMatrix', selectedMarket],
+    queryFn: () => getGroupMatrix(selectedMarket),
+    enabled: runtimeReady && view === 'matrix',
+    staleTime: 60_000,
+  });
+  const [rrgScope, setRrgScope] = useState('groups'); // 'groups' | 'sectors'
+  const [orderBy, setOrderBy] = useState('rank');
+  const [order, setOrder] = useState('asc');
+  const [isCalculating, setIsCalculating] = useState(false);
+  const [calculationTaskId, setCalculationTaskId] = useState(null);
+  const [calculationError, setCalculationError] = useState(null);
+  const [liveRankingMarket, setLiveRankingMarket] = useState(null);
+  const [showHistoricalRanks, setShowHistoricalRanks] = useState(false); // Toggle between change vs actual rank
+
+  useEffect(() => {
+    setSelectedGroup(null);
+  }, [selectedMarket]);
+
+  const groupsBootstrapQuery = useQuery({
+    ...groupsBootstrapQueryOptions(queryClient, selectedMarket),
+  });
+  const groupsBootstrapPayload = (
+    groupsBootstrapQuery.data && !groupsBootstrapQuery.data.is_stale
+      ? (groupsBootstrapQuery.data.payload ?? {})
+      : null
+  );
+  const groupsAsOfDate = liveRankingMarket === selectedMarket
+    ? null
+    : (groupsBootstrapPayload?.rankings?.date ?? null);
+  const groupAsOfArgs = groupsAsOfDate ? [groupsAsOfDate] : EMPTY_AS_OF_ARGS;
+  // Live queries wait for the bootstrap to resolve either way: on success
+  // their caches are freshly seeded (no fetch); on error or a stale
+  // snapshot they fetch live data.
+  const liveQueriesEnabled = groupsBootstrapQuery.isSuccess || groupsBootstrapQuery.isError;
+
+  // The RRG view has its own query (and the static-friendly RRGChart); the
+  // table-only rankings/movers fetches are skipped while it's active so a
+  // rankings-endpoint failure can't block a healthy RRG view.
+  const isRrgView = view === 'rrg';
+  const rrgCatalogScopes = useMemo(
+    () => rrgScopesForMarket(marketCatalog, selectedMarket),
+    [marketCatalog, selectedMarket],
+  );
+  const rrgAvailable = rrgCatalogScopes.length > 0;
+
+  // Fetch current rankings
+  const {
+    data: rankings,
+    isLoading: isLoadingRankings,
+    error: errorRankings,
+  } = useQuery({
+    queryKey: ['groupRankings', selectedMarket, groupsAsOfDate],
+    queryFn: () => getCurrentRankings(197, selectedMarket, ...groupAsOfArgs),
+    enabled: liveQueriesEnabled && view === 'table',
+    staleTime: 60_000,
+  });
+
+  // Fetch movers for selected period
+  const {
+    data: movers,
+    isLoading: isLoadingMovers,
+  } = useQuery({
+    queryKey: ['groupMovers', selectedPeriod, selectedMarket, groupsAsOfDate],
+    queryFn: () => getRankMovers(selectedPeriod, 10, selectedMarket, ...groupAsOfArgs),
+    enabled: liveQueriesEnabled && view === 'table',
+    staleTime: 60_000,
+  });
+
+  // Fetch RRG coordinates for all available scopes (only when the RRG view is active).
+  const {
+    data: rrgBundle,
+    isLoading: isLoadingRRG,
+    error: errorRRG,
+  } = useQuery({
+    queryKey: ['groupRRGBundle', selectedMarket, groupsAsOfDate],
+    queryFn: () => getRRGBundle(8, 197, selectedMarket, ...groupAsOfArgs),
+    enabled: liveQueriesEnabled && isRrgView && rrgAvailable,
+    staleTime: 60_000,
+  });
+  const { availableScopes: availableRrgScopes } = useRRGScopeSelection({
+    view,
+    scope: rrgScope,
+    setView,
+    setScope: setRrgScope,
+    rrgAvailable,
+    availableScopes: rrgCatalogScopes,
+    bundle: rrgBundle,
+  });
+  const rrgData = rrgBundle?.payload?.[rrgScope] ?? null;
+
+  // Poll calculation status while task is running. Clearing the task id, on a
+  // terminal status below or an unreadable status here, ends the poll.
+  const { data: calcStatus, error: calcStatusError } = useQuery({
+    queryKey: ['calculationStatus', calculationTaskId],
+    queryFn: () => getCalculationStatus(calculationTaskId),
+    enabled: features.tasks && !!calculationTaskId,
+    // Three failed reads in a row, not one network blip, end the tracking.
+    retry: 2,
+    // Stop on error: a fetch on a query with no data clears its error, so
+    // polling on would erase it before the effect below can read it.
+    refetchInterval: (query) => (query.state.status === 'error' ? false : 2000),
+  });
+
+  useEffect(() => {
+    if (!calcStatusError) return;
+    setCalculationTaskId(null);
+    setIsCalculating(false);
+    setCalculationError(`Could not read calculation status: ${calcStatusError.message}`);
+  }, [calcStatusError]);
+
+  const refreshPublishedGroups = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ['groupsBootstrap', selectedMarket],
+      refetchType: 'none',
+    });
+    await queryClient.refetchQueries({
+      queryKey: ['groupsBootstrap', selectedMarket],
+      type: 'active',
+      exact: true,
+    });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['groupRankings', selectedMarket] }),
+      queryClient.invalidateQueries({ queryKey: ['groupMovers'] }),
+      queryClient.invalidateQueries({ queryKey: ['groupRRGBundle', selectedMarket] }),
+      queryClient.invalidateQueries({ queryKey: ['groupMatrix', selectedMarket] }),
+    ]);
+    const refreshedBootstrap = queryClient.getQueryData(['groupsBootstrap', selectedMarket]);
+    if (!refreshedBootstrap || refreshedBootstrap.is_stale) {
+      return null;
+    }
+    return refreshedBootstrap.payload?.rankings?.date ?? null;
+  }, [queryClient, selectedMarket]);
+
+  // Handle calculation completion/failure
+  useEffect(() => {
+    if (calcStatus?.status === 'completed' || calcStatus?.status === 'failed') {
+      setCalculationTaskId(null);
+      setIsCalculating(false);
+      if (calcStatus.status === 'completed') {
+        setCalculationError(null);
+        const previouslyPublishedDate = queryClient.getQueryData(
+          ['groupsBootstrap', selectedMarket],
+        )?.payload?.rankings?.date ?? null;
+        void refreshPublishedGroups()
+          .then((refreshedPublishedDate) => {
+            if (
+              !refreshedPublishedDate
+              || refreshedPublishedDate === previouslyPublishedDate
+            ) {
+              setLiveRankingMarket(selectedMarket);
+            } else {
+              setLiveRankingMarket(null);
+            }
+          })
+          .catch((error) => {
+            console.error('Failed to refresh published Group snapshot:', error);
+            setCalculationError(error?.message || 'Failed to refresh published Group snapshot.');
+          });
+      } else {
+        const baseMessage = calcStatus.error || 'Calculation failed. See server logs for details.';
+        const hint = REASON_HINTS[calcStatus.reason_code];
+        const message = hint ? `${baseMessage} — ${hint}` : baseMessage;
+        console.error('Calculation failed:', message);
+        setCalculationError(message);
+      }
+    }
+  }, [calcStatus, queryClient, refreshPublishedGroups, selectedMarket]);
+
+  const handlePeriodChange = (event, newValue) => {
+    setSelectedPeriod(newValue);
+  };
+
+  const handleSort = (property) => {
+    const isAsc = orderBy === property && order === 'asc';
+    setOrder(isAsc ? 'desc' : 'asc');
+    setOrderBy(property);
+  };
+
+  const handleCalculate = async () => {
+    if (!features.tasks) {
+      return;
+    }
+    setIsCalculating(true);
+    setCalculationError(null);
+    try {
+      const response = await triggerCalculation(null);
+      setCalculationTaskId(response.task_id);
+    } catch (error) {
+      console.error('Calculation error:', error);
+      setCalculationError(error?.response?.data?.detail || error?.message || 'Failed to queue calculation task.');
+      setIsCalculating(false);
+    }
+  };
+
+  // Sort rankings
+  const sortedRankings = rankings?.rankings
+    ? sortGroupRankings(
+        rankings.rankings,
+        orderBy,
+        order,
+        (row, column) => getLiveGroupRankingSortValue(
+          row,
+          column,
+          { showHistoricalRanks },
+        ),
+      )
+    : [];
+
+  if (!runtimeReady) {
+    return (
+      <Container maxWidth="xl" sx={{ mt: 2, mb: 2 }}>
+        <PageSkeleton label="Loading group rankings" />
+      </Container>
+    );
+  }
+
+  const renderCalculationErrorAlert = (sx) => (
+    calculationError ? (
+      <Alert severity="error" sx={sx} onClose={() => setCalculationError(null)}>
+        Calculation failed: {calculationError}
+      </Alert>
+    ) : null
+  );
+
+  return (
+    <Container maxWidth="xl" sx={{ mt: 2, mb: 2 }}>
+      {features.tasks && selectedMarket === 'US' && (
+        <Box sx={{ mb: 1.5, display: 'flex', justifyContent: 'flex-end' }}>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={isCalculating ? <CircularProgress size={14} /> : <RefreshIcon sx={{ fontSize: 16 }} />}
+            onClick={handleCalculate}
+            disabled={isCalculating}
+          >
+            {isCalculating ? 'Calculating...' : 'Refresh'}
+          </Button>
+        </Box>
+      )}
+
+      {renderCalculationErrorAlert({ mb: 1.5 })}
+
+      {/* View toggle: ranked table vs Relative Rotation Graph */}
+      <GroupViewTabs
+        view={view}
+        onView={setView}
+        scope={rrgScope}
+        onScope={setRrgScope}
+        rrgAvailable={rrgAvailable}
+        availableScopes={availableRrgScopes}
+        sx={{ mb: 1.5 }}
+      />
+
+      <Box role="tabpanel" id={`group-panel-${view}`} aria-labelledby={`group-tab-${view}`}>
+      {view === 'matrix' ? (
+        <Suspense fallback={<TableSkeleton label="Loading group matrix" />}>
+          <GroupMatrixPanel key={selectedMarket} data={matrixQuery.data} isLoading={matrixQuery.isLoading}
+            error={matrixQuery.error} onRetry={() => matrixQuery.refetch()}
+            preferences={matrixPreferences} onPreferencesChange={setMatrixPreferences} />
+        </Suspense>
+      ) : view === 'rrg' ? (
+        <Suspense fallback={CHART_FALLBACK}>
+          <RRGChart
+            data={rrgData}
+            isLoading={isLoadingRRG}
+            error={errorRRG}
+            onSelectGroup={(name) => rrgScope === 'groups' && setSelectedGroup(name)}
+          />
+        </Suspense>
+      ) : errorRankings ? (
+        <Alert severity="error">Error loading rankings: {errorRankings.message}</Alert>
+      ) : isLoadingRankings ? (
+        <TableSkeleton label="Loading group rankings" rows={12} columns={8} />
+      ) : (
+        <>
+          <Grid container spacing={2}>
+            {/* Left Column: Movers */}
+            <Grid item xs={12} md={4}>
+              <Paper sx={{ height: '100%' }}>
+            <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+              <Tabs value={selectedPeriod} onChange={handlePeriodChange}>
+                <Tab label="1 Week" value="1w" />
+                <Tab label="1 Month" value="1m" />
+                <Tab label="3 Months" value="3m" />
+                <Tab label="6 Months" value="6m" />
+              </Tabs>
+            </Box>
+
+            {/* Movers Cards */}
+            <Box sx={{ p: 2 }}>
+              {isLoadingMovers ? (
+                <TableSkeleton label="Loading rank movers" rows={5} columns={3} bare />
+              ) : (
+                <Grid container spacing={1} direction="column">
+                  <Grid item>
+                    <MoversCard
+                      title="Top Rank Gainers"
+                      groups={movers?.gainers}
+                      isGainers={true}
+                      period={selectedPeriod}
+                    />
+                  </Grid>
+                  <Grid item>
+                    <MoversCard
+                      title="Top Rank Losers"
+                      groups={movers?.losers}
+                      isGainers={false}
+                      period={selectedPeriod}
+                    />
+                  </Grid>
+                </Grid>
+              )}
+            </Box>
+          </Paper>
+            </Grid>
+
+            {/* Right Column: Full Rankings Table */}
+            <Grid item xs={12} md={8}>
+              <Paper elevation={1} sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Box sx={{ fontSize: '14px', fontWeight: 600 }}>
+                All Industry Groups
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Tooltip title={showHistoricalRanks ? "Showing actual historical ranks" : "Showing rank changes"}>
+                  <ToggleButtonGroup
+                    value={showHistoricalRanks ? 'ranks' : 'changes'}
+                    exclusive
+                    onChange={(e, newValue) => {
+                      if (newValue !== null) {
+                        setShowHistoricalRanks(newValue === 'ranks');
+                      }
+                    }}
+                    size="small"
+                    sx={{ height: 24 }}
+                  >
+                    <ToggleButton value="changes" sx={{ px: 1, py: 0.25, fontSize: '10px' }}>
+                      Change
+                    </ToggleButton>
+                    <ToggleButton value="ranks" sx={{ px: 1, py: 0.25, fontSize: '10px' }}>
+                      Prior Rank
+                    </ToggleButton>
+                  </ToggleButtonGroup>
+                </Tooltip>
+                {rankings && (
+                  <Chip
+                    label={`${selectedMarket} | ${rankings.total_groups} groups | ${rankings.date}`}
+                    size="small"
+                  />
+                )}
+              </Box>
+            </Box>
+            <LiveGroupRankingsTable
+              rankings={sortedRankings}
+              order={order}
+              orderBy={orderBy}
+              onSort={handleSort}
+              onSelectGroup={setSelectedGroup}
+              showHistoricalRanks={showHistoricalRanks}
+            />
+              </Paper>
+            </Grid>
+          </Grid>
+
+          {/* Metadata */}
+          {rankings && (
+            <Box sx={{ mt: 2, textAlign: 'center' }}>
+              <Typography variant="caption" color="text.secondary">
+                {selectedMarket} data as of {rankings.date} | {rankings.total_groups} groups ranked
+              </Typography>
+            </Box>
+          )}
+        </>
+      )}
+
+      </Box>
+
+      {/* Group Detail Modal */}
+      <GroupDetailModal
+        group={selectedGroup}
+        market={selectedMarket}
+        open={!!selectedGroup}
+        onClose={() => setSelectedGroup(null)}
+      />
+    </Container>
+  );
+}
+
+export default GroupRankingsPage;

@@ -1,0 +1,707 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+"""Dependency-injection bootstrap binding application ports to adapters."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextvars import Token
+from dataclasses import dataclass
+from threading import RLock
+from typing import TYPE_CHECKING, TypeAlias, TypeVar
+
+from sqlalchemy.orm import Session
+
+from app.database import SessionLocal
+from app.domain.scanning.ports import TaskDispatcher
+from app.services.job_backend import CeleryJobBackend, JobBackend
+from app.services.redis_pool import get_redis_client
+from app.wiring import runtime_context
+from app.wiring import use_case_factories as _use_case_factories
+
+get_build_daily_snapshot_use_case = (
+    _use_case_factories.get_build_daily_snapshot_use_case
+)
+get_compare_feature_runs_use_case = (
+    _use_case_factories.get_compare_feature_runs_use_case
+)
+get_create_scan_use_case = _use_case_factories.get_create_scan_use_case
+get_create_scan_use_case_without_freshness_gate = (
+    _use_case_factories.get_create_scan_use_case_without_freshness_gate
+)
+get_explain_stock_use_case = _use_case_factories.get_explain_stock_use_case
+get_export_scan_results_use_case = _use_case_factories.get_export_scan_results_use_case
+get_get_filter_options_use_case = _use_case_factories.get_get_filter_options_use_case
+get_get_peers_use_case = _use_case_factories.get_get_peers_use_case
+get_get_scan_results_use_case = _use_case_factories.get_get_scan_results_use_case
+get_get_scan_symbols_use_case = _use_case_factories.get_get_scan_symbols_use_case
+get_get_setup_details_use_case = _use_case_factories.get_get_setup_details_use_case
+get_get_single_result_use_case = _use_case_factories.get_get_single_result_use_case
+get_list_feature_runs_use_case = _use_case_factories.get_list_feature_runs_use_case
+get_run_bulk_scan_use_case = _use_case_factories.get_run_bulk_scan_use_case
+get_refresh_options_analytics_use_case = (
+    _use_case_factories.get_refresh_options_analytics_use_case
+)
+get_options_analytics_queries = _use_case_factories.get_options_analytics_queries
+get_refresh_cot_use_case = _use_case_factories.get_refresh_cot_use_case
+get_cot_queries = _use_case_factories.get_cot_queries
+get_refresh_social_signals_use_case = (
+    _use_case_factories.get_refresh_social_signals_use_case
+)
+get_validate_social_source_use_case = (
+    _use_case_factories.get_validate_social_source_use_case
+)
+
+if TYPE_CHECKING:
+    from fastapi import Request
+
+    from app.domain.scanning.ports import MarketRsReader
+    from app.infra.db.repositories.market_rs_repo import MarketRsRunRepository
+    from app.infra.db.uow import SqlUnitOfWork
+    from app.infra.providers.stock_data import DataPrepStockDataProvider
+    from app.scanners.scan_orchestrator import ScanOrchestrator
+    from app.services.benchmark_cache_service import BenchmarkCacheService
+    from app.services.canonical_group_ranking_service import (
+        CanonicalGroupRankingService,
+    )
+    from app.services.daily_price_bundle_service import DailyPriceBundleService
+    from app.services.data_source_service import DataSourceService
+    from app.services.eps_rating_service import EPSRatingService
+    from app.services.finviz_service import FinvizService
+    from app.services.fundamentals_cache_service import FundamentalsCacheService
+    from app.services.group_rank_snapshot_coordinator import (
+        GroupRankSnapshotCoordinator,
+    )
+    from app.services.hybrid_fundamentals_service import HybridFundamentalsService
+    from app.services.ibd_group_rank_service import IBDGroupRankService
+    from app.services.llm.groq_key_manager import GroqKeyManager
+    from app.services.llm.zai_key_manager import ZAIKeyManager
+    from app.services.market_calendar_service import MarketCalendarService
+    from app.services.market_rs_inputs import MarketRsInputLoader
+    from app.services.market_rs_rollout_executor import MarketRsActivationExecutor
+    from app.services.market_rs_rollout_service import MarketRsRolloutService
+    from app.services.market_rs_snapshot_service import MarketRsSnapshotService
+    from app.services.point_in_time_universe_service import PointInTimeUniverseService
+    from app.services.price_cache_service import PriceCacheService
+    from app.services.provider_snapshot_service import ProviderSnapshotService
+    from app.services.rate_limiter import RedisRateLimiter
+    from app.services.rrg_service import RRGService
+    from app.services.stock_universe_service import StockUniverseService
+    from app.services.task_registry_service import TaskRegistryService
+    from app.services.ticker_validation_service import TickerValidationService
+    from app.services.ui_snapshot_service import UISnapshotService
+    from app.services.yfinance_service import YFinanceService
+    from app.tasks.data_fetch_lock import DataFetchLock
+    from app.tasks.workload_coordination import WorkloadCoordination
+    from app.wiring.canonical_rs_runtime import CanonicalRsRuntime
+    from app.wiring.market_rs_services import MarketRsServices
+
+
+SessionFactory: TypeAlias = Callable[[], Session]
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class CacheBundle:
+    """Shared cache service bundle for explicit dependency injection."""
+
+    price: PriceCacheService
+    fundamentals: FundamentalsCacheService
+    benchmark: BenchmarkCacheService
+
+
+class RuntimeServices:
+    """Process-scoped service container with lazy, lock-protected initialization."""
+
+    def __init__(self, *, session_factory: SessionFactory = SessionLocal) -> None:
+        self._session_factory = session_factory
+        self._init_lock = RLock()
+        self._task_dispatcher: TaskDispatcher | None = None
+        self._job_backend: JobBackend | None = None
+        self._ui_snapshot_service: UISnapshotService | None = None
+        self._cache_bundle: CacheBundle | None = None
+        self._group_rank_service: IBDGroupRankService | None = None
+        self._canonical_rs_runtime: CanonicalRsRuntime | None = None
+        self._rrg_service: RRGService | None = None
+        self._task_registry_service: TaskRegistryService | None = None
+        self._data_fetch_lock: DataFetchLock | None = None
+        self._workload_coordination: WorkloadCoordination | None = None
+        self._groq_key_manager: GroqKeyManager | None = None
+        self._zai_key_manager: ZAIKeyManager | None = None
+        self._rate_limiter: RedisRateLimiter | None = None
+        self._market_calendar_service: MarketCalendarService | None = None
+        self._eps_rating_service: EPSRatingService | None = None
+        self._yfinance_service: YFinanceService | None = None
+        self._finviz_service: FinvizService | None = None
+        self._data_source_service: DataSourceService | None = None
+        self._stock_universe_service: StockUniverseService | None = None
+        self._ticker_validation_service: TickerValidationService | None = None
+        self._provider_snapshot_service: ProviderSnapshotService | None = None
+        self._daily_price_bundle_service: DailyPriceBundleService | None = None
+        self._hybrid_fundamentals_service: HybridFundamentalsService | None = None
+        self._stock_data_provider: DataPrepStockDataProvider | None = None
+        self._scan_orchestrator: ScanOrchestrator | None = None
+
+    def session_factory(self) -> SessionFactory:
+        return self._session_factory
+
+    def _lazy(self, attr: str, factory: Callable[[], _T]) -> _T:
+        """Build ``self.<attr>`` once (double-checked, reentrant lock).
+
+        Factories keep their imports local (import cycles, startup cost) and may
+        call other accessors while the lock is held, hence the RLock.
+        """
+        value = getattr(self, attr)
+        if value is None:
+            with self._init_lock:
+                value = getattr(self, attr)
+                if value is None:
+                    value = factory()
+                    setattr(self, attr, value)
+        return value
+
+    def job_backend(self) -> JobBackend:
+        return self._lazy("_job_backend", CeleryJobBackend)
+
+    def task_dispatcher(self) -> TaskDispatcher:
+        def build():
+            from app.infra.tasks.dispatcher import CeleryTaskDispatcher
+
+            return CeleryTaskDispatcher()
+
+        return self._lazy("_task_dispatcher", build)
+
+    def ui_snapshot_service(self) -> UISnapshotService:
+        def build():
+            from app.services.ui_snapshot_service import UISnapshotService
+
+            return UISnapshotService(session_factory=self._session_factory)
+
+        return self._lazy("_ui_snapshot_service", build)
+
+    def cache_bundle(self) -> CacheBundle:
+        def build():
+            from app.services.benchmark_cache_service import BenchmarkCacheService
+            from app.services.fundamentals_cache_service import (
+                FundamentalsCacheService,
+            )
+            from app.services.price_cache_service import PriceCacheService
+
+            redis_client = get_redis_client()
+            return CacheBundle(
+                price=PriceCacheService(
+                    redis_client=redis_client,
+                    session_factory=self._session_factory,
+                ),
+                fundamentals=FundamentalsCacheService(
+                    redis_client=redis_client,
+                    session_factory=self._session_factory,
+                ),
+                benchmark=BenchmarkCacheService(
+                    redis_client=redis_client,
+                    session_factory=self._session_factory,
+                ),
+            )
+
+        return self._lazy("_cache_bundle", build)
+
+    def group_rank_service(self) -> IBDGroupRankService:
+        def build():
+            from app.services.group_rank_input_sources import (
+                StockUniverseGroupRankSource,
+            )
+            from app.services.ibd_group_rank_service import IBDGroupRankService
+
+            return IBDGroupRankService(
+                canonical_group_service=self.canonical_group_ranking_service(),
+                market_rs_repository=self.market_rs_run_repository(),
+                market_rs_snapshot_service=(
+                    self.canonical_rs_runtime().snapshot_service()
+                ),
+                universe_source=StockUniverseGroupRankSource(
+                    self.stock_universe_service()
+                ),
+                calendar_service=self.market_calendar_service(),
+            )
+
+        return self._lazy("_group_rank_service", build)
+
+    def canonical_group_ranking_service(self) -> CanonicalGroupRankingService:
+        return self.canonical_rs_runtime().canonical_group_service()
+
+    def canonical_rs_runtime(self) -> CanonicalRsRuntime:
+        def build():
+            from app.wiring.canonical_rs_runtime import CanonicalRsRuntime
+
+            return CanonicalRsRuntime(
+                session_factory=self._session_factory,
+                market_calendar=self.market_calendar_service(),
+            )
+
+        return self._lazy("_canonical_rs_runtime", build)
+
+    def rrg_service(self) -> RRGService:
+        def build():
+            from app.services.market_taxonomy_service import (
+                get_market_taxonomy_service,
+            )
+            from app.services.rrg_history_provider import StoredGroupRankHistoryProvider
+            from app.services.rrg_service import RRGService
+
+            return RRGService(
+                history_provider=StoredGroupRankHistoryProvider(),
+                taxonomy_service=get_market_taxonomy_service(),
+            )
+
+        return self._lazy("_rrg_service", build)
+
+    def task_registry_service(self) -> TaskRegistryService:
+        def build():
+            from app.services.task_registry_service import TaskRegistryService
+
+            return TaskRegistryService()
+
+        return self._lazy("_task_registry_service", build)
+
+    def data_fetch_lock(self) -> DataFetchLock:
+        def build():
+            from app.tasks.data_fetch_lock import DataFetchLock
+
+            return DataFetchLock()
+
+        return self._lazy("_data_fetch_lock", build)
+
+    def workload_coordination(self) -> WorkloadCoordination:
+        def build():
+            from app.tasks.workload_coordination import WorkloadCoordination
+
+            return WorkloadCoordination()
+
+        return self._lazy("_workload_coordination", build)
+
+    def groq_key_manager(self) -> GroqKeyManager:
+        def build():
+            from app.services.llm.groq_key_manager import (
+                GroqKeyManager,
+                _get_keys_from_settings,
+            )
+
+            return GroqKeyManager(keys=_get_keys_from_settings() or [])
+
+        return self._lazy("_groq_key_manager", build)
+
+    def zai_key_manager(self) -> ZAIKeyManager:
+        def build():
+            from app.services.llm.zai_key_manager import (
+                ZAIKeyManager,
+                _get_keys_from_settings,
+            )
+
+            return ZAIKeyManager(keys=_get_keys_from_settings() or [])
+
+        return self._lazy("_zai_key_manager", build)
+
+    def rate_limiter(self) -> RedisRateLimiter:
+        def build():
+            from app.services.rate_limiter import RedisRateLimiter
+
+            return RedisRateLimiter()
+
+        return self._lazy("_rate_limiter", build)
+
+    def market_calendar_service(self) -> MarketCalendarService:
+        def build():
+            from app.services.market_calendar_service import MarketCalendarService
+
+            return MarketCalendarService()
+
+        return self._lazy("_market_calendar_service", build)
+
+    def point_in_time_universe_service(self) -> PointInTimeUniverseService:
+        return self.canonical_rs_runtime().point_in_time_universe_service()
+
+    def market_rs_input_loader(self) -> MarketRsInputLoader:
+        return self.market_rs_services().input_loader
+
+    def market_rs_services(self) -> MarketRsServices:
+        return self.canonical_rs_runtime().market_rs_services()
+
+    def market_rs_run_repository(self) -> MarketRsRunRepository:
+        return self.market_rs_services().repository
+
+    def market_rs_snapshot_service(self) -> MarketRsSnapshotService:
+        return self.market_rs_services().snapshot_service
+
+    def market_rs_rollout_service(self) -> MarketRsRolloutService:
+        return self.canonical_rs_runtime().rollout_service()
+
+    def market_rs_activation_executor(self) -> MarketRsActivationExecutor:
+        return self.canonical_rs_runtime().activation_executor()
+
+    def market_rs_reader(self) -> MarketRsReader:
+        return self.market_rs_services().reader
+
+    def group_rank_snapshot_coordinator(self) -> GroupRankSnapshotCoordinator:
+        return self.canonical_rs_runtime().group_rank_snapshot_coordinator()
+
+    def eps_rating_service(self) -> EPSRatingService:
+        def build():
+            from app.services.eps_rating_service import EPSRatingService
+
+            return EPSRatingService()
+
+        return self._lazy("_eps_rating_service", build)
+
+    def yfinance_service(self) -> YFinanceService:
+        def build():
+            from app.services.yfinance_service import YFinanceService
+
+            return YFinanceService(
+                rate_limiter=self.rate_limiter(),
+                eps_rating_service=self.eps_rating_service(),
+            )
+
+        return self._lazy("_yfinance_service", build)
+
+    def finviz_service(self) -> FinvizService:
+        def build():
+            from app.services.finviz_service import FinvizService
+
+            return FinvizService(rate_limiter=self.rate_limiter())
+
+        return self._lazy("_finviz_service", build)
+
+    def data_source_service(self) -> DataSourceService:
+        def build():
+            from app.services.data_source_service import DataSourceService
+
+            return DataSourceService(
+                finviz_service=self.finviz_service(),
+                yfinance_service=self.yfinance_service(),
+                eps_rating_service=self.eps_rating_service(),
+                rate_limiter=self.rate_limiter(),
+                prefer_finviz=True,
+                enable_fallback=True,
+                strict_validation=True,
+            )
+
+        return self._lazy("_data_source_service", build)
+
+    def stock_universe_service(self) -> StockUniverseService:
+        def build():
+            from app.services.stock_universe_service import StockUniverseService
+
+            return StockUniverseService()
+
+        return self._lazy("_stock_universe_service", build)
+
+    def ticker_validation_service(self) -> TickerValidationService:
+        def build():
+            from app.services.ticker_validation_service import (
+                TickerValidationService,
+            )
+
+            return TickerValidationService()
+
+        return self._lazy("_ticker_validation_service", build)
+
+    def provider_snapshot_service(self) -> ProviderSnapshotService:
+        def build():
+            from app.services.provider_snapshot_service import (
+                ProviderSnapshotService,
+            )
+
+            cache_bundle = self.cache_bundle()
+            return ProviderSnapshotService(
+                price_cache=cache_bundle.price,
+                fundamentals_cache=cache_bundle.fundamentals,
+                rate_limiter=self.rate_limiter(),
+            )
+
+        return self._lazy("_provider_snapshot_service", build)
+
+    def daily_price_bundle_service(self) -> DailyPriceBundleService:
+        def build():
+            from app.services.daily_price_bundle_service import (
+                DailyPriceBundleService,
+            )
+
+            return DailyPriceBundleService(
+                market_calendar=self.market_calendar_service(),
+            )
+
+        return self._lazy("_daily_price_bundle_service", build)
+
+    def hybrid_fundamentals_service(self) -> HybridFundamentalsService:
+        def build():
+            from app.services.hybrid_fundamentals_service import (
+                HybridFundamentalsService,
+            )
+
+            return HybridFundamentalsService(
+                price_cache=self.cache_bundle().price,
+                finviz_service=self.finviz_service(),
+            )
+
+        return self._lazy("_hybrid_fundamentals_service", build)
+
+    def stock_data_provider(self) -> DataPrepStockDataProvider:
+        def build():
+            from app.infra.providers.stock_data import DataPrepStockDataProvider
+
+            return DataPrepStockDataProvider(cache_bundle=self.cache_bundle())
+
+        return self._lazy("_stock_data_provider", build)
+
+    def scan_orchestrator(self) -> ScanOrchestrator:
+        def build():
+            from app.scanners.scan_orchestrator import ScanOrchestrator
+            from app.scanners.screener_registry import screener_registry
+
+            return ScanOrchestrator(
+                data_provider=self.stock_data_provider(),
+                registry=screener_registry,
+                market_rs_reader=self.market_rs_reader(),
+            )
+
+        return self._lazy("_scan_orchestrator", build)
+
+    def reset_for_tests(self) -> None:
+        with self._init_lock:
+            self._task_dispatcher = None
+            self._job_backend = None
+            self._ui_snapshot_service = None
+            self._cache_bundle = None
+            self._group_rank_service = None
+            self._canonical_rs_runtime = None
+            self._rrg_service = None
+            self._task_registry_service = None
+            self._data_fetch_lock = None
+            self._workload_coordination = None
+            self._groq_key_manager = None
+            self._zai_key_manager = None
+            self._rate_limiter = None
+            self._market_calendar_service = None
+            self._eps_rating_service = None
+            self._yfinance_service = None
+            self._finviz_service = None
+            self._data_source_service = None
+            self._stock_universe_service = None
+            self._ticker_validation_service = None
+            self._provider_snapshot_service = None
+            self._daily_price_bundle_service = None
+            self._hybrid_fundamentals_service = None
+            self._stock_data_provider = None
+            self._scan_orchestrator = None
+
+
+def build_runtime_services(
+    *,
+    session_factory: SessionFactory = SessionLocal,
+) -> RuntimeServices:
+    """Create a new process-scoped runtime services container."""
+    return RuntimeServices(session_factory=session_factory)
+
+
+def set_runtime_services(
+    runtime: RuntimeServices,
+    *,
+    bind_process: bool = False,
+) -> Token[RuntimeServices | None]:
+    """Bind runtime services to the current context.
+
+    Set ``bind_process`` only at process lifecycle boundaries.
+    """
+    return runtime_context.set_runtime_services(runtime, bind_process=bind_process)
+
+
+def reset_runtime_services(token: Token[RuntimeServices | None]) -> None:
+    """Restore runtime services context to a previous token."""
+    runtime_context.reset_runtime_services(token)
+
+
+def initialize_process_runtime_services(
+    *,
+    session_factory: SessionFactory = SessionLocal,
+    force: bool = False,
+) -> RuntimeServices:
+    """Ensure one process-scoped runtime container exists and bind it to context."""
+
+    return runtime_context.initialize_process_runtime_services(
+        lambda: build_runtime_services(session_factory=session_factory),
+        force=force,
+    )
+
+
+def clear_runtime_services() -> None:
+    """Clear runtime services from both process state and current context."""
+    runtime_context.clear_runtime_services()
+
+
+def _resolve_runtime_services(request: Request | None = None) -> RuntimeServices:
+    return runtime_context.resolve_runtime_services(request)
+
+
+def get_uow() -> Iterator[SqlUnitOfWork]:
+    """Yield a SqlUnitOfWork bound to SessionLocal.
+
+    Designed for FastAPI Depends()::
+
+        uow: SqlUnitOfWork = Depends(get_uow)
+    """
+    from app.infra.db.uow import SqlUnitOfWork
+
+    uow = SqlUnitOfWork(SessionLocal)
+    yield uow
+
+
+def get_job_backend() -> JobBackend:
+    """Return the configured async job backend."""
+    return _resolve_runtime_services().job_backend()
+
+
+def get_ui_snapshot_service() -> UISnapshotService:
+    """Return the process-scoped UI bootstrap snapshot publisher."""
+    return _resolve_runtime_services().ui_snapshot_service()
+
+
+def get_session_factory() -> SessionFactory:
+    """Return runtime-bound SQLAlchemy session factory."""
+    return _resolve_runtime_services().session_factory()
+
+
+def get_cache_bundle() -> CacheBundle:
+    """Return shared cache services wired with explicit dependencies."""
+    return _resolve_runtime_services().cache_bundle()
+
+
+def get_price_cache() -> PriceCacheService:
+    return get_cache_bundle().price
+
+
+def get_fundamentals_cache() -> FundamentalsCacheService:
+    return get_cache_bundle().fundamentals
+
+
+def get_benchmark_cache() -> BenchmarkCacheService:
+    return get_cache_bundle().benchmark
+
+
+def get_group_rank_service() -> IBDGroupRankService:
+    """Return process-scoped group-rank service."""
+    return _resolve_runtime_services().group_rank_service()
+
+
+def get_rrg_service() -> RRGService:
+    """Return process-scoped Relative Rotation Graph service."""
+    return _resolve_runtime_services().rrg_service()
+
+
+def get_task_registry_service() -> TaskRegistryService:
+    """Return process-scoped task-registry service."""
+    return _resolve_runtime_services().task_registry_service()
+
+
+def get_data_fetch_lock() -> DataFetchLock:
+    """Return process-scoped distributed lock instance."""
+    return _resolve_runtime_services().data_fetch_lock()
+
+
+def get_workload_coordination() -> WorkloadCoordination:
+    """Return process-scoped workload lease coordinator."""
+    return _resolve_runtime_services().workload_coordination()
+
+
+def get_groq_key_manager() -> GroqKeyManager:
+    """Return process-scoped Groq key manager."""
+    return _resolve_runtime_services().groq_key_manager()
+
+
+def get_zai_key_manager() -> ZAIKeyManager:
+    """Return process-scoped Z.AI key manager."""
+    return _resolve_runtime_services().zai_key_manager()
+
+
+def get_rate_limiter() -> RedisRateLimiter:
+    """Return process-scoped distributed rate limiter."""
+    return _resolve_runtime_services().rate_limiter()
+
+
+def get_market_calendar_service() -> MarketCalendarService:
+    """Return process-scoped market calendar service."""
+    return _resolve_runtime_services().market_calendar_service()
+
+
+def get_market_rs_snapshot_service() -> MarketRsSnapshotService:
+    """Return the process-scoped canonical Market RS snapshot publisher."""
+    return _resolve_runtime_services().market_rs_snapshot_service()
+
+
+def get_market_rs_rollout_service() -> MarketRsRolloutService:
+    """Return the process-scoped balanced Market RS rollout coordinator."""
+    return _resolve_runtime_services().market_rs_rollout_service()
+
+
+def get_market_rs_activation_executor() -> MarketRsActivationExecutor:
+    """Return the process-scoped guarded Market RS activation executor."""
+    return _resolve_runtime_services().market_rs_activation_executor()
+
+
+def get_group_rank_snapshot_coordinator() -> GroupRankSnapshotCoordinator:
+    """Return the formula-aware Group snapshot coordinator."""
+    return _resolve_runtime_services().group_rank_snapshot_coordinator()
+
+
+def get_eps_rating_service() -> EPSRatingService:
+    """Return process-scoped EPS rating service."""
+    return _resolve_runtime_services().eps_rating_service()
+
+
+def get_yfinance_service() -> YFinanceService:
+    """Return process-scoped yfinance service wrapper."""
+    return _resolve_runtime_services().yfinance_service()
+
+
+def get_data_source_service() -> DataSourceService:
+    """Return process-scoped multi-source fundamentals service."""
+    return _resolve_runtime_services().data_source_service()
+
+
+def get_stock_universe_service() -> StockUniverseService:
+    """Return process-scoped stock-universe service."""
+    return _resolve_runtime_services().stock_universe_service()
+
+
+def get_ticker_validation_service() -> TickerValidationService:
+    """Return process-scoped ticker-validation service."""
+    return _resolve_runtime_services().ticker_validation_service()
+
+
+def get_provider_snapshot_service() -> ProviderSnapshotService:
+    """Return process-scoped provider snapshot service."""
+    return _resolve_runtime_services().provider_snapshot_service()
+
+
+def get_daily_price_bundle_service() -> DailyPriceBundleService:
+    """Return process-scoped daily price bundle service."""
+    return _resolve_runtime_services().daily_price_bundle_service()
+
+
+def get_hybrid_fundamentals_service() -> HybridFundamentalsService:
+    """Return process-scoped hybrid fundamentals service."""
+    return _resolve_runtime_services().hybrid_fundamentals_service()
+
+
+# ── Orchestrator ────────────────────────────────────────────────────
+
+
+def get_scan_orchestrator() -> ScanOrchestrator:
+    """Return a process-scoped ScanOrchestrator wired with production dependencies."""
+    return _resolve_runtime_services().scan_orchestrator()
+
+
+def _reset_singletons_for_tests() -> None:
+    """Reset runtime-scoped singletons for test isolation."""
+    runtime = runtime_context.current_runtime_services()
+    if runtime is not None:
+        runtime.reset_for_tests()
+    clear_runtime_services()

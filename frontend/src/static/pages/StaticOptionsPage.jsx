@@ -1,0 +1,48 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import { useQuery } from '@tanstack/react-query';
+import { Alert, Box, CircularProgress } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
+
+import OptionsCommandCenterView from '../../features/options/OptionsCommandCenterView';
+import { useStaticMarket } from '../StaticMarketContext';
+import {
+  resolveStaticMarketEntry,
+  useStaticGeneration,
+  useStaticManifest,
+} from '../dataClient';
+import {
+  staticOptionsManifestQuery,
+  staticOptionsCommandCenterQueryOptions,
+} from '../optionsClient';
+
+export default function StaticOptionsPage() {
+  const navigate = useNavigate();
+  const rootManifest = useStaticManifest();
+  const { selectedMarket } = useStaticMarket();
+  const marketEntry = resolveStaticMarketEntry(rootManifest.data, selectedMarket);
+  const generation = useStaticGeneration();
+  const manifestQuery = useQuery(staticOptionsManifestQuery(marketEntry, generation));
+  const commandOptions = manifestQuery.data
+    ? staticOptionsCommandCenterQueryOptions(manifestQuery.data, generation)
+    : { queryKey: ['options-analytics', 'command-center', 'static', 'pending'], queryFn: async () => null };
+  // Not from the previous generation's placeholder manifest (its run id would
+  // reject the new command center).
+  const commandQuery = useQuery({
+    ...commandOptions,
+    enabled: Boolean(manifestQuery.data) && !manifestQuery.isPlaceholderData,
+  });
+
+  if (manifestQuery.isLoading || commandQuery.isLoading) {
+    return <Box sx={{ display: 'flex', justifyContent: 'center', p: 6 }}><CircularProgress /></Box>;
+  }
+  if (manifestQuery.isError || commandQuery.isError || !commandQuery.data) {
+    return <Alert severity="info">Options analytics are not available in this static snapshot.</Alert>;
+  }
+
+  return (
+    <OptionsCommandCenterView
+      data={commandQuery.data}
+      onOpenSymbol={(symbol) => navigate(`/options/${encodeURIComponent(symbol)}`)}
+    />
+  );
+}

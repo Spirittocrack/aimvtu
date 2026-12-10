@@ -1,0 +1,717 @@
+{
+  "scenario_version": 1,
+  "cases": [
+    {
+      "name": "copper_relationship_direction",
+      "claim_anchors": {
+        "copper-demand": "Copper demand is rising",
+        "copper-miners": "Copper miners are expanding"
+      },
+      "steps": [
+        {
+          "alias": "copper-demand",
+          "source": "copper-demand",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-copper-demand",
+            "capture_route": "benchmark",
+            "original_text": "Copper demand is rising as grid buildouts accelerate, and Freeport-McMoRan ($FCX) is lifting copper output to meet it.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$FCX",
+                  "symbol": "FCX",
+                  "market": "US",
+                  "security_id": "5904",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:5904",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "copper-miners",
+          "source": "copper-miners",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-copper-miners",
+            "capture_route": "benchmark",
+            "original_text": "Copper miners are expanding output as prices climb, led by Southern Copper ($SCCO) adding mine capacity.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$SCCO",
+                  "symbol": "SCCO",
+                  "market": "US",
+                  "security_id": "10606",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:10606",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pseudo_theme_rejection",
+      "claim_anchors": {
+        "pseudo-theme": "my watchlist"
+      },
+      "steps": [
+        {
+          "alias": "watchlist-post",
+          "source": "pseudo",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-pseudo-theme",
+            "capture_route": "benchmark",
+            "original_text": "Watchlist is the trade of the month: my watchlist basket of NVDA, MU and AVGO is up 12% since I built it.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ai_memory_cooccurrence",
+      "claim_anchors": {
+        "ai": "AI accelerator demand",
+        "memory": "memory pricing",
+        "cooccurrence": "hyperscalers, while memory"
+      },
+      "steps": [
+        {
+          "alias": "two-claims",
+          "source": "cooccurrence",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-ai-memory-cooccurrence",
+            "capture_route": "benchmark",
+            "original_text": "AI accelerator demand keeps climbing at the hyperscalers, while memory pricing is firming as DRAM inventories normalize. Nvidia ($NVDA) sells the accelerators and Micron ($MU) sells the DRAM.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$NVDA",
+                  "symbol": "NVDA",
+                  "market": "US",
+                  "security_id": "9162",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:9162",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                },
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "successful_empty_correction",
+      "claim_anchors": {
+        "old-ai-memory": "memory demand"
+      },
+      "steps": [
+        {
+          "alias": "old",
+          "source": "43",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-43",
+            "capture_route": "benchmark",
+            "provider_revision_id": "benchmark-post-43-r1",
+            "provider_revision_order": 1,
+            "original_text": "AI servers are driving memory demand, and Micron ($MU) says its high-bandwidth memory supply is sold out through next year.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "empty",
+          "source": "43",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-43",
+            "capture_route": "benchmark",
+            "provider_revision_id": "benchmark-post-43-r2",
+            "provider_revision_order": 2,
+            "original_text": "Correction: an earlier version of this post was published in error. The author has withdrawn it and it makes no market claim.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "late_archive_after_corrected_empty_benchmark",
+      "claim_anchors": {
+        "old-theme": "smelter capacity"
+      },
+      "steps": [
+        {
+          "alias": "original",
+          "source": "44",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-44",
+            "capture_route": "benchmark",
+            "provider_revision_id": "benchmark-post-44-r1",
+            "provider_revision_order": 1,
+            "original_text": "Copper smelter capacity in Chile is being cut as treatment charges collapse.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ]
+          }
+        },
+        {
+          "alias": "corrected-empty",
+          "source": "44",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-44",
+            "capture_route": "benchmark",
+            "provider_revision_id": "benchmark-post-44-r2",
+            "provider_revision_order": 2,
+            "original_text": "Correction: the author withdrew this post. It no longer makes any market claim.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ]
+          }
+        },
+        {
+          "alias": "late-archive",
+          "source": "44",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-44",
+            "capture_route": "web_archive",
+            "original_text": "Copper smelter capacity in Chile is being cut as treatment charges collapse.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "less_complete_recapture",
+      "claim_anchors": {
+        "attachment-backed": "AI memory demand"
+      },
+      "steps": [
+        {
+          "alias": "attachment-complete",
+          "source": "45",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-45",
+            "capture_route": "benchmark",
+            "original_text": "The attached supplier deck shows AI memory demand outrunning Micron's ($MU) memory capacity through 2027.",
+            "attachment_hashes": [
+              "sha256:492e6fb98c44ba899cc029496cf3b7849e9eac05ed8950b853410512282093b3"
+            ],
+            "extracted_text_hashes": [
+              "sha256:7353261fecbdd47eb522027b9432ceb674df3e0d730fb13e63c108aacc69f1f0"
+            ],
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "missing-attachment",
+          "source": "45",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-45",
+            "capture_route": "benchmark",
+            "original_text": "The attached supplier deck shows AI memory demand outrunning Micron's ($MU) memory capacity through 2027.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "duplicate_route_deduplication",
+      "claim_anchors": {
+        "route-shared": "AI memory demand"
+      },
+      "steps": [
+        {
+          "alias": "content-route",
+          "source": "46",
+          "family": "post-46",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-46",
+            "capture_route": "content_ingestion",
+            "original_text": "Hyperscaler capex guidance points to sustained AI memory demand as memory content per accelerator rises, and Micron ($MU) supplies that memory.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "newsletter-route",
+          "source": "46",
+          "family": "post-46",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-46",
+            "capture_route": "newsletter",
+            "original_text": "Hyperscaler capex guidance points to sustained AI memory demand as memory content per accelerator rises, and Micron ($MU) supplies that memory.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "tanker_segmentation",
+      "claim_anchors": {
+        "crude-tankers": "Crude tankers are earning",
+        "product-tankers": "Product tankers are a different market"
+      },
+      "steps": [
+        {
+          "alias": "crude",
+          "source": "crude-tankers",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-crude-tankers",
+            "capture_route": "benchmark",
+            "original_text": "Crude tankers are earning their best day rates in years as crude voyages lengthen, and Frontline ($FRO) runs one of the largest crude tanker fleets.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$FRO",
+                  "symbol": "FRO",
+                  "market": "US",
+                  "security_id": "6226",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:6226",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "product",
+          "source": "product-tankers",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-product-tankers",
+            "capture_route": "benchmark",
+            "original_text": "Product tankers are a different market from crude tankers, and Scorpio Tankers ($STNG) runs one of the largest product tanker fleets, earning higher product tanker rates as voyages lengthen.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$STNG",
+                  "symbol": "STNG",
+                  "market": "US",
+                  "security_id": "11216",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:11216",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ai_security_mechanism_contrast",
+      "claim_anchors": {
+        "cybersecurity": "Cybersecurity spending keeps climbing",
+        "model-safety": "AI model safety"
+      },
+      "steps": [
+        {
+          "alias": "cybersecurity",
+          "source": "cybersecurity",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-cybersecurity",
+            "capture_route": "benchmark",
+            "original_text": "Cybersecurity spending keeps climbing as ransomware attacks multiply, and CrowdStrike ($CRWD) is a cybersecurity company winning a growing share of that spending.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$CRWD",
+                  "symbol": "CRWD",
+                  "market": "US",
+                  "security_id": "4826",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:4826",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "ai-security",
+          "source": "ai-security",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-ai-security",
+            "capture_route": "benchmark",
+            "original_text": "AI model safety is a security market of its own, separate from cybersecurity: Palo Alto Networks ($PANW) sells security for the AI technology itself, guarding AI models against prompt injection and model theft.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$PANW",
+                  "symbol": "PANW",
+                  "market": "US",
+                  "security_id": "9493",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:9493",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ai_memory_hbm_specificity",
+      "claim_anchors": {
+        "ai-memory": "AI memory demand is outrunning",
+        "hbm-demand": "HBM demand"
+      },
+      "steps": [
+        {
+          "alias": "ai-memory",
+          "source": "ai-memory",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-ai-memory",
+            "capture_route": "benchmark",
+            "original_text": "AI memory demand is outrunning supply as hyperscalers build AI clusters, and Micron ($MU) sells the memory those clusters need.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "hbm",
+          "source": "hbm",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-hbm",
+            "capture_route": "benchmark",
+            "original_text": "HBM demand is the fastest-growing part of AI memory, and Micron ($MU) says its HBM output is sold out through 2027.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "same_source_reclassification",
+      "claim_anchors": {
+        "memory": "AI memory demand"
+      },
+      "steps": [
+        {
+          "alias": "policy-v1",
+          "source": "42",
+          "resolver": "off",
+          "admission": {
+            "provider": "news",
+            "canonical_item_id": "benchmark-post-42",
+            "capture_route": "benchmark",
+            "original_text": "Data center operators are lifting AI memory demand again, and Micron ($MU) is adding memory capacity to supply it.",
+            "preparation_version": "benchmark-v1",
+            "evidence_channels": [
+              "fundamental"
+            ],
+            "grounding_snapshot": {
+              "company_resolutions": [
+                {
+                  "raw_token": "$MU",
+                  "symbol": "MU",
+                  "market": "US",
+                  "security_id": "8743",
+                  "status": "resolved",
+                  "reason_codes": [
+                    "company_identity_single_listing"
+                  ],
+                  "company_id": "security:8743",
+                  "related_symbols": [],
+                  "security_kind": "stock",
+                  "ranking_eligible": true,
+                  "company_count_eligible": true,
+                  "explicit_listing": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "alias": "policy-v2",
+          "source": "42",
+          "requeue": true
+        }
+      ]
+    }
+  ]
+}

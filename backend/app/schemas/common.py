@@ -1,0 +1,21 @@
+# free signals: https://194-242-56-10.sslip.io/m/gh
+"""Shared Pydantic schemas used across multiple routers."""
+
+from pydantic import BaseModel
+
+
+class TaskResponse(BaseModel):
+    """Generic task response model.
+
+    Shared by cache and fundamentals routers for Celery task dispatch.
+    """
+
+    task_id: str
+    message: str
+    status: str
+
+
+class PriceChangeBounds(BaseModel):
+    """Min/max bounds for a price change period"""
+    min: float
+    max: float
